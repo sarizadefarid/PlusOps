@@ -1,0 +1,49 @@
+@import "tailwindcss";
+
+@theme {
+  --color-background: #090b0e;
+  --color-foreground: #e8ebef;
+  --color-surface: #101318;
+  --color-surface-hover: #191e24;
+  --color-sidebar: #0c0e12;
+  --color-sidebar-active: #171b21;
+  --color-border: #232830;
+  --color-muted-foreground: #858d99;
+  --color-primary: #a3e635;
+  --color-primary-foreground: #11160b;
+  --color-ring: #a3e635;
+  --font-sans: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+:root { color-scheme: dark; font-synthesis: none; text-rendering: optimizeLegibility; }
+* { box-sizing: border-box; }
+body { margin: 0; min-width: 360px; min-height: 100vh; background: var(--color-background); font-family: var(--font-sans); }
+button, a { -webkit-tap-highlight-color: transparent; }
+.ui-button { transform: translateZ(0); transition: transform 180ms cubic-bezier(.2,.75,.25,1), box-shadow 220ms ease, background-color 180ms ease, border-color 180ms ease, color 180ms ease; will-change: transform; }
+.ui-button:not(:disabled):hover { transform: translateY(-1px) translateZ(0); }
+.ui-button:not(:disabled):active { transform: translateY(0) scale(.975) translateZ(0); transition-duration: 75ms; }
+.ui-button[data-variant="primary"]:not(:disabled):hover { box-shadow: 0 5px 18px color-mix(in srgb, var(--color-primary) 18%, transparent), inset 0 1px color-mix(in srgb, white 14%, transparent); }
+.ui-button[data-variant="secondary"]:not(:disabled):hover { border-color: color-mix(in srgb, var(--color-primary) 32%, var(--color-border)); }
+.ui-button:not(:disabled) svg { transition: transform 180ms cubic-bezier(.2,.75,.25,1); }
+.ui-button:not(:disabled):hover svg { transform: translateX(1px); }
+.form-input { display: block; width: 100%; min-height: 38px; border: 1px solid var(--color-border); border-radius: 6px; background: var(--color-background); padding: 8px 10px; color: var(--color-foreground); font-size: 12px; outline: none; }
+.form-input:focus { border-color: color-mix(in srgb, var(--color-primary) 55%, var(--color-border)); box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-primary) 16%, transparent); }
+.form-input::placeholder { color: var(--color-muted-foreground); }
+.control-select { height: 34px; border: 1px solid var(--color-border); border-radius: 6px; background: var(--color-surface); padding: 0 9px; color: var(--color-foreground); font-size: 11px; outline: none; }
+.control-select:focus-visible { box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-primary) 30%, transparent); }
+.data-table { width: 100%; border-collapse: collapse; text-align: left; font-size: 11px; white-space: nowrap; }
+.data-table th { height: 38px; border-bottom: 1px solid var(--color-border); background: #0d1014; padding: 0 14px; color: var(--color-muted-foreground); font-weight: 500; }
+.data-table th button { margin-left: 5px; vertical-align: middle; }
+.data-table td { height: 55px; border-bottom: 1px solid var(--color-border); padding: 7px 14px; color: var(--color-muted-foreground); }
+.data-table tbody tr:last-child td { border-bottom: 0; }
+.data-table tbody tr:hover { background: color-mix(in srgb, var(--color-surface-hover) 55%, transparent); }
+.nav-item { position: relative; isolation: isolate; }
+.nav-item::before { position: absolute; z-index: -1; inset: 0; border-radius: inherit; background: var(--color-sidebar-active); content: ""; opacity: 0; transform: translateX(-7px) scale(.985); filter: blur(1.5px); transition: opacity 240ms cubic-bezier(.2,.75,.25,1), transform 320ms cubic-bezier(.18,.8,.22,1), filter 240ms ease-out; }
+.nav-link-active::before { opacity: 1; transform: translateX(0) scale(1); filter: blur(0); }
+.nav-link-active { animation: nav-selection-arrive 300ms cubic-bezier(.18,.8,.22,1) both; }
+.nav-link-active::after { position: absolute; top: 7px; bottom: 7px; left: 0; width: 2px; border-radius: 2px; background: var(--color-primary); box-shadow: 0 0 8px color-mix(in srgb, var(--color-primary) 42%, transparent); content: ""; transform: scaleY(.2); transform-origin: center; animation: nav-indicator-arrive 300ms cubic-bezier(.18,.8,.22,1) both; }
+.nav-link-active svg { filter: drop-shadow(0 0 3px color-mix(in srgb, var(--color-primary) 28%, transparent)); transition: filter 240ms ease-out, color 240ms ease-out; }
+@keyframes nav-selection-arrive { from { opacity: .72; filter: blur(1.5px); transform: translateX(-4px) scale(.99); } to { opacity: 1; filter: blur(0); transform: translateX(0) scale(1); } }
+@keyframes nav-indicator-arrive { from { opacity: .3; transform: scaleY(.2); } to { opacity: 1; transform: scaleY(1); } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; transition-duration: .01ms !important; } }
+@media (max-width: 640px) { .data-table th, .data-table td { padding-left: 10px; padding-right: 10px; } }
