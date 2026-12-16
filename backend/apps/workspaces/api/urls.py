@@ -1,0 +1,115 @@
+from django.urls import path
+
+from .views import (
+    AcceptInvitationView,
+    ActivateWorkspaceView,
+    ArchiveWorkspaceView,
+    ChangeInvitationRoleView,
+    ChangeMemberRoleView,
+    LeaveWorkspaceView,
+    RestoreWorkspaceView,
+    RevokeInvitationView,
+    SuspendWorkspaceView,
+    TransferOwnershipView,
+    WorkspaceAuditLogListView,
+    WorkspaceCollectionView,
+    WorkspaceDetailView,
+    WorkspaceInvitationListView,
+    WorkspaceMemberDetailView,
+    WorkspaceMemberListView,
+    WorkspaceRoleDetailView,
+    WorkspaceRoleListView,
+    WorkspaceRolePermissionsView,
+)
+
+app_name = "workspaces"
+
+urlpatterns = [
+    path("", WorkspaceCollectionView.as_view(), name="workspace-list-create"),
+    path(
+        "invitations/accept/", AcceptInvitationView.as_view(), name="invitation-accept"
+    ),
+    path(
+        "<uuid:workspace_id>/", WorkspaceDetailView.as_view(), name="workspace-detail"
+    ),
+    path(
+        "<uuid:workspace_id>/archive/",
+        ArchiveWorkspaceView.as_view(),
+        name="workspace-archive",
+    ),
+    path(
+        "<uuid:workspace_id>/restore/",
+        RestoreWorkspaceView.as_view(),
+        name="workspace-restore",
+    ),
+    path(
+        "<uuid:workspace_id>/suspend/",
+        SuspendWorkspaceView.as_view(),
+        name="workspace-suspend",
+    ),
+    path(
+        "<uuid:workspace_id>/activate/",
+        ActivateWorkspaceView.as_view(),
+        name="workspace-activate",
+    ),
+    path(
+        "<uuid:workspace_id>/members/",
+        WorkspaceMemberListView.as_view(),
+        name="member-list",
+    ),
+    path(
+        "<uuid:workspace_id>/members/leave/",
+        LeaveWorkspaceView.as_view(),
+        name="member-leave",
+    ),
+    path(
+        "<uuid:workspace_id>/members/<uuid:membership_id>/",
+        WorkspaceMemberDetailView.as_view(),
+        name="member-detail",
+    ),
+    path(
+        "<uuid:workspace_id>/members/<uuid:membership_id>/role/",
+        ChangeMemberRoleView.as_view(),
+        name="member-role",
+    ),
+    path(
+        "<uuid:workspace_id>/transfer-ownership/",
+        TransferOwnershipView.as_view(),
+        name="ownership-transfer",
+    ),
+    path(
+        "<uuid:workspace_id>/invitations/",
+        WorkspaceInvitationListView.as_view(),
+        name="invitation-list-create",
+    ),
+    path(
+        "<uuid:workspace_id>/invitations/<uuid:invitation_id>/revoke/",
+        RevokeInvitationView.as_view(),
+        name="invitation-revoke",
+    ),
+    path(
+        "<uuid:workspace_id>/invitations/<uuid:invitation_id>/role/",
+        ChangeInvitationRoleView.as_view(),
+        name="invitation-role",
+    ),
+    path(
+        "<uuid:workspace_id>/roles/",
+        WorkspaceRoleListView.as_view(),
+        name="role-list-create",
+    ),
+    path(
+        "<uuid:workspace_id>/roles/<uuid:role_id>/",
+        WorkspaceRoleDetailView.as_view(),
+        name="role-detail",
+    ),
+    path(
+        "<uuid:workspace_id>/roles/<uuid:role_id>/permissions/",
+        WorkspaceRolePermissionsView.as_view(),
+        name="role-permissions",
+    ),
+    path(
+        "<uuid:workspace_id>/audit-logs/",
+        WorkspaceAuditLogListView.as_view(),
+        name="audit-log-list",
+    ),
+]
