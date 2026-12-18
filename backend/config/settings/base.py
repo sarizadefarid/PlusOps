@@ -35,6 +35,7 @@ INSTALLED_APPS = [
     # PlusOps applications
     "apps.accounts.apps.AccountsConfig",
     "apps.workspaces.apps.WorkspacesConfig",
+    "apps.projects.apps.ProjectsConfig",
     
 ]
 
