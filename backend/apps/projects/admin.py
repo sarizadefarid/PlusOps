@@ -6,7 +6,7 @@ from .models import Environment, Project
 @admin.register(Project)
 class ProjectAdmin(admin.ModelAdmin):
     list_display = (
-        "name",
+        "name", 
         "workspace",
         "status",
         "created_by",

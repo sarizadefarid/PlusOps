@@ -79,6 +79,7 @@ class APIKey(models.Model):
 
     class Meta:
         ordering = ("-created_at",)
+        indexes = [models.Index(fields=("key_hash",), name="project_apikey_hash_idx")]
         constraints: ClassVar[list[models.UniqueConstraint]] = [
             models.UniqueConstraint(
                 fields=("environment",),
