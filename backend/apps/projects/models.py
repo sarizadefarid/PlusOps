@@ -34,7 +34,9 @@ class Project(models.Model):
         ordering = ("name", "created_at")
         constraints: ClassVar[list[models.UniqueConstraint]] = [
             models.UniqueConstraint(
-                fields=("workspace", "name"), name="project_workspace_name_uniq"
+                fields=("workspace", "name"),
+                condition=models.Q(deleted_at__isnull=True),
+                name="project_workspace_name_uniq",
             )
         ]
 

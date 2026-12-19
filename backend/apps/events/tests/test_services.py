@@ -1,12 +1,13 @@
 import hashlib
 
 from django.test import TestCase
+from django.db import IntegrityError, transaction
 from rest_framework.exceptions import AuthenticationFailed
 
 from apps.accounts.models import User
 from apps.events.models import Event
 from apps.events.services import authenticate_ingestion_key, ingest_batch, ingest_one
-from apps.projects.models import APIKey, Environment
+from apps.projects.models import APIKey, Environment, Project
 from apps.projects.services import create_project
 from apps.workspaces.services.workspace_service import create_workspace
 
@@ -20,6 +21,7 @@ class EventServiceTests(TestCase):
         project, keys = create_project(
             workspace=workspace, actor=self.user, name="App", platform="Django"
         )
+        self.project = project
         self.environment = project.environments.get(name=Environment.Name.DEVELOPMENT)
         self.key = keys[Environment.Name.DEVELOPMENT]
 
@@ -74,3 +76,33 @@ class EventServiceTests(TestCase):
             environment=self.environment, revoked_at__isnull=True
         )
         self.assertEqual(record.key_hash, hashlib.sha256(self.key.encode()).hexdigest())
+
+    def test_ingestion_redacts_nested_payload_and_context_secrets(self):
+        event, _ = ingest_one(
+            environment=self.environment,
+            data=self.event_data(
+                payload={"user": {"password": "p@ss", "name": "Ada"}},
+                context={"Authorization": "Bearer abc.def", "note": "token=xyz"},
+            ),
+        )
+        self.assertEqual(event.payload["user"]["password"], "[REDACTED]")
+        self.assertEqual(event.payload["user"]["name"], "Ada")
+        self.assertEqual(event.context["Authorization"], "[REDACTED]")
+        self.assertEqual(event.context["note"], "token=[REDACTED]")
+
+    def test_database_rejects_event_environment_from_another_project(self):
+        other_project = Project.objects.create(
+            workspace=self.project.workspace,
+            created_by=self.user,
+            name="Other",
+            platform="Django",
+        )
+        other_environment = other_project.environments.create(name=Environment.Name.DEVELOPMENT)
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            Event.objects.create(
+                project=self.project,
+                environment=other_environment,
+                event_type="invalid_scope",
+                category=Event.Category.TECHNICAL,
+                occurred_at=self.environment.created_at,
+            )

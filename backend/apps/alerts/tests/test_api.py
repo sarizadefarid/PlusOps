@@ -1,4 +1,5 @@
 from rest_framework import status
+from django.test import override_settings
 from rest_framework.test import APITestCase
 
 from apps.accounts.models import User
@@ -9,6 +10,7 @@ from apps.workspaces.services.common import ensure_system_roles
 from apps.workspaces.services.workspace_service import create_workspace
 
 
+@override_settings(APP_ENCRYPTION_KEYS=["AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="])
 class AlertAPITests(APITestCase):
     def setUp(self):
         self.owner = User.objects.create_user(email="alerts-api@example.com", password="Strong-pass-123")

@@ -59,7 +59,7 @@ class ProjectComparisonView(AnalyticsView):
         workspace, data = self.get_scope(request, workspace_id)
         if data.get("start") or data.get("end"):
             services.validate_range(start=data.get("start"), end=data.get("end"))
-        return Response(selectors.project_comparison(workspace=workspace, start=data.get("start"), end=data.get("end")))
+        return Response(selectors.project_comparison(workspace=workspace, project_id=data.get("project_id"), start=data.get("start"), end=data.get("end")))
 
 
 class EnvironmentComparisonView(AnalyticsView):

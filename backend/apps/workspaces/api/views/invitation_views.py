@@ -30,12 +30,21 @@ class WorkspaceInvitationListView(WorkspaceAPIView):
         role = get_role_by_id(workspace=workspace, role_id=serializer.validated_data["role_id"])
         if role is None:
             raise NotFound("Role not found.")
-        invitation, token = invitation_service.create_invitation(
+        invitation = invitation_service.create_invitation(
             workspace=workspace, actor=request.user, email=serializer.validated_data["email"], role=role,
         )
-        data = InvitationSerializer(invitation).data
-        data["token"] = token
-        return Response(data, status=status.HTTP_201_CREATED)
+        return Response(InvitationSerializer(invitation).data, status=status.HTTP_201_CREATED)
+
+
+class ResendInvitationView(WorkspaceAPIView):
+    permission_map = {"post": "member.invite"}
+
+    def post(self, request, workspace_id, invitation_id):
+        workspace = self.get_workspace(workspace_id)
+        invitation = invitation_service.resend_invitation(
+            workspace=workspace, actor=request.user, invitation_id=invitation_id
+        )
+        return Response(InvitationSerializer(invitation).data)
 
 
 class AcceptInvitationView(WorkspaceAPIView):

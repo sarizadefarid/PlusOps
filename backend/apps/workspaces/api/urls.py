@@ -9,6 +9,7 @@ from .views import (
     LeaveWorkspaceView,
     RestoreWorkspaceView,
     RevokeInvitationView,
+    ResendInvitationView,
     SuspendWorkspaceView,
     TransferOwnershipView,
     WorkspaceAuditLogListView,
@@ -86,6 +87,11 @@ urlpatterns = [
         "<uuid:workspace_id>/invitations/<uuid:invitation_id>/revoke/",
         RevokeInvitationView.as_view(),
         name="invitation-revoke",
+    ),
+    path(
+        "<uuid:workspace_id>/invitations/<uuid:invitation_id>/resend/",
+        ResendInvitationView.as_view(),
+        name="invitation-resend",
     ),
     path(
         "<uuid:workspace_id>/invitations/<uuid:invitation_id>/role/",

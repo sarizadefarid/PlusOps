@@ -1,12 +1,17 @@
+import hashlib
+
 from rest_framework import status
 from rest_framework.test import APITestCase
+from django.test import override_settings
 
 from apps.accounts.models import User
+from apps.common.crypto import decrypt_secret
 from apps.workspaces.models import Invitation, Role
 from apps.workspaces.services.common import ensure_system_roles
 from apps.workspaces.services.workspace_service import create_workspace
 
 
+@override_settings(APP_ENCRYPTION_KEYS=["AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="])
 class WorkspaceAPITests(APITestCase):
     def setUp(self):
         self.owner = User.objects.create_user(email="api-owner@example.com", password="Strong-pass-123")
@@ -44,11 +49,13 @@ class WorkspaceAPITests(APITestCase):
         )
         self.assertEqual(invite.status_code, status.HTTP_201_CREATED, invite.data)
         stored = Invitation.objects.get(pk=invite.data["id"])
-        self.assertEqual(stored.token_hash, hashlib.sha256(invite.data["token"].encode()).hexdigest())
+        self.assertNotIn("token", invite.data)
+        token = decrypt_secret(stored.delivery_token_encrypted)
+        self.assertEqual(stored.token_hash, hashlib.sha256(token.encode()).hexdigest())
         invitee = User.objects.create_user(email="invitee@example.com", password="Strong-pass-123")
         self.client.force_authenticate(invitee)
         accepted = self.client.post(
-            "/api/v1/workspaces/invitations/accept/", {"token": invite.data["token"]}, format="json"
+            "/api/v1/workspaces/invitations/accept/", {"token": token}, format="json"
         )
         self.assertEqual(accepted.status_code, status.HTTP_201_CREATED, accepted.data)
 

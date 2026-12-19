@@ -8,6 +8,7 @@ from django.db.models import Count, Q
 from django.utils import timezone
 from rest_framework.exceptions import NotFound, ValidationError
 
+from apps.common.audit import write_audit
 from apps.alerts.models import (
     AlertDelivery,
     AlertInstance,
@@ -16,7 +17,7 @@ from apps.alerts.models import (
 )
 from apps.analytics.selectors import ERROR_LEVELS, scoped_querysets
 from apps.projects.models import Environment, Project
-from apps.workspaces.models import AuditLog, Workspace
+from apps.workspaces.models import Workspace
 from apps.workspaces.services.common import Conflict, require_membership
 
 MAX_WINDOW_MINUTES = 7 * 24 * 60
@@ -32,12 +33,11 @@ WINDOW_RULE_TYPES = (
 
 
 def _audit(*, workspace, actor, action, target, metadata=None):
-    return AuditLog.objects.create(
+    return write_audit(
         workspace=workspace,
         actor=actor,
         action=action,
-        target_type=target._meta.label_lower,
-        target_id=str(target.pk),
+        target=target,
         metadata=metadata or {},
     )
 
@@ -382,9 +382,9 @@ def _issue_key(issue_id):
 
 
 def _schedule_delivery(delivery_id):
-    from apps.alerts.notifications import deliver_delivery
+    from apps.alerts.tasks import queue_alert_delivery
 
-    deliver_delivery(delivery_id)
+    queue_alert_delivery(delivery_id)
 
 
 def _trigger(*, rule, deduplication_key, trigger_value=None, context=None):

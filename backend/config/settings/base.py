@@ -135,6 +135,40 @@ EMAIL_USE_SSL = env.bool("EMAIL_USE_SSL", default=False)
 
 ACCOUNT_VERIFY_TOKEN_TTL = env.int("ACCOUNT_VERIFY_TOKEN_TTL", default=60 * 60 * 24)
 ACCOUNT_PASSWORD_RESET_TOKEN_TTL = env.int("ACCOUNT_PASSWORD_RESET_TOKEN_TTL", default=60 * 30)
+APP_ENCRYPTION_KEYS = env.list("APP_ENCRYPTION_KEYS", default=[])
+INVITATION_ACCEPT_API_PATH = env(
+    "INVITATION_ACCEPT_API_PATH", default="/api/v1/workspaces/invitations/accept/"
+)
+
+CELERY_BROKER_URL = env("CELERY_BROKER_URL", default="redis://localhost:6379/0")
+CELERY_RESULT_BACKEND = env(
+    "CELERY_RESULT_BACKEND", default="redis://localhost:6379/1"
+)
+CELERY_TASK_TRACK_STARTED = True
+CELERY_TASK_SEND_SENT_EVENT = True
+CELERY_WORKER_SEND_TASK_EVENTS = True
+CELERY_TASK_ACKS_LATE = True
+CELERY_TASK_REJECT_ON_WORKER_LOST = True
+CELERY_BROKER_TRANSPORT_OPTIONS = {"visibility_timeout": 3600}
+CELERY_RESULT_EXPIRES = 3600
+CELERY_BEAT_SCHEDULE = {
+    "evaluate-active-alert-rules": {
+        "task": "apps.alerts.tasks.evaluate_active_alert_rules",
+        "schedule": 60.0,
+    },
+    "dispatch-due-alert-deliveries": {
+        "task": "apps.alerts.tasks.dispatch_due_alert_deliveries",
+        "schedule": 60.0,
+    },
+    "dispatch-pending-account-emails": {
+        "task": "apps.accounts.tasks.dispatch_pending_account_emails",
+        "schedule": 60.0,
+    },
+    "dispatch-pending-invitations": {
+        "task": "apps.workspaces.tasks.dispatch_pending_invitations",
+        "schedule": 60.0,
+    },
+}
 
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [
@@ -147,6 +181,8 @@ REST_FRAMEWORK = {
     "DEFAULT_THROTTLE_RATES": {
         "login": "5/minute",
         "sensitive": "5/hour",
+        # Applied per environment/API key on both single and batch ingestion.
+        "ingestion": env("INGESTION_THROTTLE_RATE", default="600/minute"),
     },
 }
 

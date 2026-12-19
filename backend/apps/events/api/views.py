@@ -10,7 +10,13 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .serializers import BatchIngestSerializer, EventIngestSerializer, EventSerializer
+from .throttles import IngestionKeyThrottle
+from .serializers import (
+    BatchIngestSerializer,
+    EventFilterSerializer,
+    EventIngestSerializer,
+    EventSerializer,
+)
 
 
 class IngestionAuthentication(BaseAuthentication):
@@ -25,6 +31,7 @@ class IngestionAuthentication(BaseAuthentication):
 class IngestView(APIView):
     authentication_classes = (IngestionAuthentication,)
     permission_classes = (AllowAny,)
+    throttle_classes = (IngestionKeyThrottle,)
 
     def post(self, request):
         environment = request.auth
@@ -75,22 +82,9 @@ class ProjectEventListView(WorkspaceAPIView):
         )
         if project is None:
             raise NotFound("Project not found.")
-        params = request.query_params
-        filters = {
-            key: params.get(key)
-            for key in (
-                "environment_id",
-                "category",
-                "level",
-                "event_type",
-                "from",
-                "to",
-                "release",
-                "sdk_name",
-                "search",
-                "ordering",
-            )
-        }
+        serializer = EventFilterSerializer(data=request.query_params)
+        serializer.is_valid(raise_exception=True)
+        filters = serializer.validated_data
         from apps.workspaces.api.views.base import WorkspacePagination
 
         paginator = WorkspacePagination()

@@ -174,6 +174,7 @@ def _claim_delivery(delivery_id):
                 "attempts",
                 "last_attempt_at",
                 "next_attempt_at",
+                "task_queued_at",
                 "updated_at",
             )
         )
@@ -200,6 +201,8 @@ def deliver_delivery(delivery_id):
             if isinstance(exc, DeliveryError)
             else f"Delivery failed ({type(exc).__name__}).",
             next_attempt_at=now + delay if retryable else None,
+            task_queued_at=None,
+            updated_at=now,
         )
         return False
     now = timezone.now()
@@ -207,21 +210,14 @@ def deliver_delivery(delivery_id):
         status=AlertDelivery.Status.SENT,
         delivered_at=now,
         next_attempt_at=None,
+        task_queued_at=None,
         error_message="",
+        updated_at=now,
     )
     return True
 
 
 def retry_failed_deliveries(*, limit=100, now=None):
-    now = now or timezone.now()
-    due = (
-        AlertDelivery.objects.filter(
-            status__in=(AlertDelivery.Status.PENDING, AlertDelivery.Status.FAILED),
-            attempts__lt=MAX_DELIVERY_ATTEMPTS,
-        )
-        .filter(Q(next_attempt_at__isnull=True) | Q(next_attempt_at__lte=now))
-        .order_by("created_at")
-    )
-    return sum(
-        bool(deliver_delivery(pk)) for pk in due.values_list("pk", flat=True)[:limit]
-    )
+    from apps.alerts.tasks import dispatch_due_alert_deliveries
+
+    return dispatch_due_alert_deliveries(limit=limit)

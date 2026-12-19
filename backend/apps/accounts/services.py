@@ -1,5 +1,6 @@
 import hashlib
 import secrets
+from functools import partial
 from datetime import timedelta
 
 from django.conf import settings
@@ -11,7 +12,8 @@ from rest_framework.exceptions import ValidationError
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, OutstandingToken
 
-from .emails import send_account_token_email
+from apps.common.crypto import encrypt_secret
+
 from .models import AccountToken, User
 
 
@@ -19,15 +21,15 @@ def _digest(raw_token: str) -> str:
     return hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
 
 
-def _create_account_token(*, user: User, purpose: str, lifetime: timedelta) -> str:
+def _create_account_token(*, user: User, purpose: str, lifetime: timedelta) -> AccountToken:
     raw_token = secrets.token_urlsafe(32)
-    AccountToken.objects.create(
+    return AccountToken.objects.create(
         user=user,
         purpose=purpose,
         token_hash=_digest(raw_token),
+        delivery_token_encrypted=encrypt_secret(raw_token),
         expires_at=timezone.now() + lifetime,
     )
-    return raw_token
 
 
 @transaction.atomic
@@ -38,9 +40,7 @@ def register_user(*, email: str, password: str) -> User:
         purpose=AccountToken.Purpose.VERIFY_EMAIL,
         lifetime=timedelta(seconds=settings.ACCOUNT_VERIFY_TOKEN_TTL),
     )
-    transaction.on_commit(lambda: send_account_token_email(
-        user=user, raw_token=token, purpose=AccountToken.Purpose.VERIFY_EMAIL
-    ))
+    transaction.on_commit(partial(_queue_account_email, token.pk))
     return user
 
 
@@ -62,13 +62,14 @@ def _get_valid_token(*, email: str, raw_token: str, purpose: str) -> AccountToke
 def verify_email(*, email: str, raw_token: str) -> User:
     token = _get_valid_token(email=email, raw_token=raw_token, purpose=AccountToken.Purpose.VERIFY_EMAIL)
     token.used_at = timezone.now()
-    token.save(update_fields=("used_at",))
+    token.delivery_token_encrypted = ""
+    token.save(update_fields=("used_at", "delivery_token_encrypted"))
     user = User.objects.select_for_update().get(pk=token.user_id)
     user.is_active = True
     user.save(update_fields=("is_active",))
     AccountToken.objects.filter(
         user=user, purpose=AccountToken.Purpose.VERIFY_EMAIL, used_at__isnull=True
-    ).update(used_at=timezone.now())
+    ).update(used_at=timezone.now(), delivery_token_encrypted="")
     return user
 
 
@@ -79,15 +80,13 @@ def resend_verification(*, email: str) -> None:
         return
     AccountToken.objects.filter(
         user=user, purpose=AccountToken.Purpose.VERIFY_EMAIL, used_at__isnull=True
-    ).update(used_at=timezone.now())
+    ).update(used_at=timezone.now(), delivery_token_encrypted="")
     token = _create_account_token(
         user=user,
         purpose=AccountToken.Purpose.VERIFY_EMAIL,
         lifetime=timedelta(seconds=settings.ACCOUNT_VERIFY_TOKEN_TTL),
     )
-    transaction.on_commit(lambda: send_account_token_email(
-        user=user, raw_token=token, purpose=AccountToken.Purpose.VERIFY_EMAIL
-    ))
+    transaction.on_commit(partial(_queue_account_email, token.pk))
 
 
 def create_token_pair(user: User) -> dict[str, str]:
@@ -102,6 +101,7 @@ def change_password(*, user: User, new_password: str) -> None:
     _blacklist_user_refresh_tokens(user)
 
 
+@transaction.atomic
 def request_password_reset(*, email: str) -> None:
     user = User.objects.filter(email__iexact=email, is_active=True).first()
     if not user:
@@ -114,9 +114,13 @@ def request_password_reset(*, email: str) -> None:
         purpose=AccountToken.Purpose.RESET_PASSWORD,
         lifetime=timedelta(seconds=settings.ACCOUNT_PASSWORD_RESET_TOKEN_TTL),
     )
-    transaction.on_commit(lambda: send_account_token_email(
-        user=user, raw_token=token, purpose=AccountToken.Purpose.RESET_PASSWORD
-    ))
+    transaction.on_commit(partial(_queue_account_email, token.pk))
+
+
+def _queue_account_email(token_id):
+    from apps.accounts.tasks import queue_account_token_email
+
+    queue_account_token_email(token_id)
 
 
 @transaction.atomic
@@ -133,7 +137,7 @@ def reset_password(*, email: str, raw_token: str, new_password: str) -> None:
     now = timezone.now()
     AccountToken.objects.filter(
         user=user, purpose=AccountToken.Purpose.RESET_PASSWORD, used_at__isnull=True
-    ).update(used_at=now)
+    ).update(used_at=now, delivery_token_encrypted="")
 
 
 def _blacklist_user_refresh_tokens(user: User) -> None:

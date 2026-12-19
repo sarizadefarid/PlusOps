@@ -1,11 +1,13 @@
 import hashlib
 import secrets
 from datetime import timedelta
+from functools import partial
 
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 
+from apps.common.crypto import encrypt_secret
 from apps.workspaces.models import Invitation, Membership, Role, Workspace
 
 from .common import Conflict, require_membership, write_audit
@@ -54,6 +56,7 @@ def create_invitation(*, workspace, actor, email, role):
             role=role,
             invited_by=actor,
             token_hash=_hash_token(raw_token),
+            delivery_token_encrypted=encrypt_secret(raw_token),
             expires_at=timezone.now() + INVITATION_TTL,
         )
     except IntegrityError as exc:
@@ -65,8 +68,57 @@ def create_invitation(*, workspace, actor, email, role):
         target=invitation,
         metadata={"email": email, "role": role.codename},
     )
-    # The caller may hand this token to a configured delivery adapter; no email is sent here.
-    return invitation, raw_token
+    transaction.on_commit(partial(_queue_invitation_email, invitation.pk))
+    return invitation
+
+
+def _queue_invitation_email(invitation_id):
+    from apps.workspaces.tasks import queue_invitation_email
+
+    queue_invitation_email(invitation_id)
+
+
+@transaction.atomic
+def resend_invitation(*, workspace, actor, invitation_id):
+    require_membership(workspace=workspace, actor=actor, permission="member.invite")
+    invitation = (
+        Invitation.objects.select_for_update()
+        .filter(pk=invitation_id, workspace=workspace, status=Invitation.Status.PENDING)
+        .first()
+    )
+    if invitation is None:
+        raise NotFound("Pending invitation not found.")
+    if invitation.expires_at <= timezone.now():
+        raise ValidationError("Invitation has expired.")
+    raw_token = secrets.token_urlsafe(32)
+    invitation.token_hash = _hash_token(raw_token)
+    invitation.delivery_token_encrypted = encrypt_secret(raw_token)
+    invitation.delivery_status = Invitation.DeliveryStatus.PENDING
+    invitation.delivery_attempts = 0
+    invitation.delivery_error = ""
+    invitation.delivery_queued_at = None
+    invitation.delivery_started_at = None
+    invitation.delivered_at = None
+    invitation.save(
+        update_fields=(
+            "token_hash",
+            "delivery_token_encrypted",
+            "delivery_status",
+            "delivery_attempts",
+            "delivery_error",
+            "delivery_queued_at",
+            "delivery_started_at",
+            "delivered_at",
+        )
+    )
+    write_audit(
+        workspace=workspace,
+        actor=actor,
+        action="invitation.resent",
+        target=invitation,
+    )
+    transaction.on_commit(partial(_queue_invitation_email, invitation.pk))
+    return invitation
 
 
 @transaction.atomic
@@ -149,7 +201,10 @@ def accept_invitation(*, raw_token, user):
         raise Conflict("An active membership already exists.") from exc
     invitation.status = Invitation.Status.ACCEPTED
     invitation.accepted_at = now
-    invitation.save(update_fields=("status", "accepted_at"))
+    invitation.delivery_token_encrypted = ""
+    invitation.save(
+        update_fields=("status", "accepted_at", "delivery_token_encrypted")
+    )
     write_audit(
         workspace=invitation.workspace,
         actor=user,
@@ -172,7 +227,10 @@ def revoke_invitation(*, workspace, actor, invitation_id):
         raise NotFound("Pending invitation not found.")
     invitation.status = Invitation.Status.REVOKED
     invitation.revoked_at = timezone.now()
-    invitation.save(update_fields=("status", "revoked_at"))
+    invitation.delivery_token_encrypted = ""
+    invitation.save(
+        update_fields=("status", "revoked_at", "delivery_token_encrypted")
+    )
     write_audit(
         workspace=workspace, actor=actor, action="invitation.revoked", target=invitation
     )
@@ -191,7 +249,8 @@ def expire_invitation(*, invitation_id):
     if invitation.expires_at > timezone.now():
         return False
     invitation.status = Invitation.Status.EXPIRED
-    invitation.save(update_fields=("status",))
+    invitation.delivery_token_encrypted = ""
+    invitation.save(update_fields=("status", "delivery_token_encrypted"))
     write_audit(
         workspace=invitation.workspace,
         actor=None,

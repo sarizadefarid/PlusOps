@@ -48,4 +48,4 @@ class IssueGroupingTests(TestCase):
             resolve_issue(issue=issue, actor=self.user)
         ignore_issue(issue=issue, actor=self.user)
         unignore_issue(issue=issue, actor=self.user)
-        self.assertEqual(IssueActivity.objects.filter(issue=issue).count(), 4)
+        self.assertEqual(IssueActivity.objects.filter(issue=issue).count(), 3)

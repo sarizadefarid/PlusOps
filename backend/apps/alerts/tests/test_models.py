@@ -1,7 +1,7 @@
 from datetime import timedelta
 
 from django.db import IntegrityError, transaction
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.utils import timezone
 
 from apps.accounts.models import User
@@ -11,6 +11,7 @@ from apps.projects.services import create_project
 from apps.workspaces.services.workspace_service import create_workspace
 
 
+@override_settings(APP_ENCRYPTION_KEYS=["AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="])
 class AlertModelTests(TestCase):
     def setUp(self):
         self.owner = User.objects.create_user(email="alert-model@example.com", password="Strong-pass-123")

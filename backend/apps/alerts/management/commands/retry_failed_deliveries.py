@@ -13,5 +13,5 @@ class Command(BaseCommand):
         limit = options["limit"]
         if not 1 <= limit <= 1000:
             raise CommandError("--limit must be between 1 and 1000.")
-        sent = retry_failed_deliveries(limit=limit)
-        self.stdout.write(self.style.SUCCESS(f"Retry pass complete; {sent} delivery/deliveries confirmed."))
+        queued = retry_failed_deliveries(limit=limit)
+        self.stdout.write(self.style.SUCCESS(f"Retry pass complete; {queued} delivery/deliveries queued."))

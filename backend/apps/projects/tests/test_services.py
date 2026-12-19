@@ -110,6 +110,18 @@ class ProjectServiceTests(TestCase):
         with self.assertRaises(ValidationError):
             services.update_project(project=project, actor=self.owner, description="No")
 
+    def test_soft_deleted_name_can_be_reused_but_old_project_cannot_restore(self):
+        old_project, _ = services.create_project(
+            workspace=self.workspace, actor=self.owner, name="Reusable", platform="Django"
+        )
+        services.soft_delete_project(project=old_project, actor=self.owner)
+        replacement, _ = services.create_project(
+            workspace=self.workspace, actor=self.owner, name="Reusable", platform="React"
+        )
+        self.assertNotEqual(old_project.pk, replacement.pk)
+        with self.assertRaises(services.ProjectConflict):
+            services.restore_deleted_project(project=old_project, actor=self.owner)
+
     def test_key_rotation_revokes_old_hash_and_preserves_old_record(self):
         project, _initial_keys = services.create_project(
             workspace=self.workspace, actor=self.owner, name="Keys", platform="Node"

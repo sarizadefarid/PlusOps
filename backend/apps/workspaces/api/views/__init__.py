@@ -1,6 +1,6 @@
 from .audit_views import WorkspaceAuditLogListView
 from .invitation_views import (
-    AcceptInvitationView, ChangeInvitationRoleView, RevokeInvitationView,
+    AcceptInvitationView, ChangeInvitationRoleView, ResendInvitationView, RevokeInvitationView,
     WorkspaceInvitationListView,
 )
 from .membership_views import (
@@ -15,7 +15,7 @@ from .workspace_views import (
 
 __all__ = [
     "WorkspaceAuditLogListView", "AcceptInvitationView", "ChangeInvitationRoleView",
-    "RevokeInvitationView", "WorkspaceInvitationListView", "ChangeMemberRoleView",
+    "RevokeInvitationView", "ResendInvitationView", "WorkspaceInvitationListView", "ChangeMemberRoleView",
     "LeaveWorkspaceView", "TransferOwnershipView", "WorkspaceMemberDetailView",
     "WorkspaceMemberListView", "WorkspaceRoleDetailView", "WorkspaceRoleListView",
     "WorkspaceRolePermissionsView", "ActivateWorkspaceView", "ArchiveWorkspaceView",

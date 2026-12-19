@@ -18,7 +18,7 @@ class Migration(migrations.Migration):
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
 
-    operations: ClassVar[list[migrations.Operation]] = [
+    operations: ClassVar[list[object]] = [
         migrations.CreateModel(
             name='AlertRule',
             fields=[

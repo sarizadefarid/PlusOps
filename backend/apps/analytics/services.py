@@ -10,6 +10,7 @@ MAX_RANGE = {
     "week": timedelta(days=365 * 3),
     "month": timedelta(days=365 * 10),
 }
+DEFAULT_MAX_RANGE = timedelta(days=366)
 
 
 def validate_range(*, start, end, interval=None):
@@ -19,9 +20,10 @@ def validate_range(*, start, end, interval=None):
         raise ValidationError({"date_range": "Timestamps must include a timezone."})
     if start >= end:
         raise ValidationError({"end": "Must be later than start."})
-    if interval and end - start > MAX_RANGE[interval]:
+    max_range = MAX_RANGE[interval] if interval else DEFAULT_MAX_RANGE
+    if end - start > max_range:
         raise ValidationError(
-            {"date_range": f"Range is too large for {interval} interval."}
+            {"date_range": f"Range exceeds the maximum allowed for this query."}
         )
 
 

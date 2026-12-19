@@ -5,7 +5,8 @@ from rest_framework.exceptions import (
     ValidationError,
 )
 
-from apps.workspaces.models import AuditLog, Membership, Permission, Role, Workspace
+from apps.common.audit import write_audit
+from apps.workspaces.models import Membership, Permission, Role, Workspace
 from apps.workspaces.models.role import PERMISSION_CATALOG, SYSTEM_ROLE_PERMISSIONS
 from apps.workspaces.selectors.membership_selectors import get_active_membership
 
@@ -37,17 +38,6 @@ def ensure_system_roles():
             [permission_rows[p] for p in SYSTEM_ROLE_PERMISSIONS[codename]]
         )
     return roles
-
-
-def write_audit(*, workspace, actor, action, target=None, metadata=None):
-    return AuditLog.objects.create(
-        workspace=workspace,
-        actor=actor,
-        action=action,
-        target_type=target._meta.label_lower if target is not None else "",
-        target_id=str(target.pk) if target is not None else "",
-        metadata=metadata or {},
-    )
 
 
 def require_membership(

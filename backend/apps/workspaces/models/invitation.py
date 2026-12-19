@@ -13,6 +13,13 @@ class Invitation(models.Model):
         EXPIRED = "expired", "Expired"
         REVOKED = "revoked", "Revoked"
 
+    class DeliveryStatus(models.TextChoices):
+        PENDING = "pending", "Pending"
+        QUEUED = "queued", "Queued"
+        SENDING = "sending", "Sending"
+        SENT = "sent", "Sent"
+        FAILED = "failed", "Failed"
+
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     workspace = models.ForeignKey(
         "workspaces.Workspace", on_delete=models.CASCADE, related_name="invitations"
@@ -22,6 +29,15 @@ class Invitation(models.Model):
         "workspaces.Role", on_delete=models.PROTECT, related_name="invitations"
     )
     token_hash = models.CharField(max_length=64, unique=True)
+    delivery_token_encrypted = models.TextField(blank=True)
+    delivery_status = models.CharField(
+        max_length=12, choices=DeliveryStatus.choices, default=DeliveryStatus.PENDING
+    )
+    delivery_attempts = models.PositiveSmallIntegerField(default=0)
+    delivery_error = models.CharField(max_length=255, blank=True)
+    delivery_queued_at = models.DateTimeField(null=True, blank=True)
+    delivery_started_at = models.DateTimeField(null=True, blank=True)
+    delivered_at = models.DateTimeField(null=True, blank=True)
     status = models.CharField(
         max_length=12, choices=Status.choices, default=Status.PENDING
     )

@@ -46,7 +46,7 @@ class NotificationChannelAdmin(admin.ModelAdmin):
     list_display = ("name", "workspace", "channel_type", "active", "created_at")
     list_filter = ("channel_type", "active")
     search_fields = ("name", "workspace__name", "email")
-    exclude = ("webhook_url",)
+    exclude = ("webhook_url_encrypted",)
     readonly_fields = tuple(field.name for field in NotificationChannel._meta.fields)
 
     def has_add_permission(self, request):

@@ -1,0 +1,116 @@
+import os
+import subprocess
+import sys
+from pathlib import Path
+from unittest.mock import patch
+
+from django.core.cache import cache
+from django.urls import reverse
+from rest_framework import status
+from rest_framework.test import APITestCase
+
+from apps.accounts.models import User
+from apps.projects.models import Environment
+from apps.projects.services import create_project
+from apps.workspaces.services.workspace_service import create_workspace
+
+
+class IngestionThrottleTests(APITestCase):
+    def setUp(self):
+        cache.clear()
+        self.owner = User.objects.create_user(
+            email="ingestion-throttle@example.com", password="Strong-pass-123"
+        )
+        workspace = create_workspace(
+            owner=self.owner, name="Throttle", slug="ingestion-throttle"
+        )
+        project, self.keys = create_project(
+            workspace=workspace,
+            actor=self.owner,
+            name="App",
+            platform="Django",
+        )
+        self.environment = project.environments.get(
+            name=Environment.Name.DEVELOPMENT
+        )
+
+    @staticmethod
+    def event(event_id):
+        return {
+            "event_type": "request_failed",
+            "category": "technical",
+            "level": "error",
+            "external_id": event_id,
+        }
+
+    def post_single(self, key, event_id):
+        return self.client.post(
+            reverse("events:ingest"),
+            self.event(event_id),
+            format="json",
+            HTTP_X_API_KEY=key,
+        )
+
+    @patch.dict("apps.events.api.throttles.IngestionKeyThrottle.THROTTLE_RATES", {"ingestion": "1/minute"})
+    def test_throttle_is_per_environment_and_shared_by_single_and_batch_routes(self):
+        key = self.keys[Environment.Name.DEVELOPMENT]
+        first = self.post_single(key, "development-1")
+        blocked_single = self.post_single(key, "development-2")
+        blocked_batch = self.client.post(
+            reverse("events:ingest-batch"),
+            {"events": [self.event("development-3")]},
+            format="json",
+            HTTP_X_API_KEY=key,
+        )
+
+        self.assertEqual(first.status_code, status.HTTP_201_CREATED, first.data)
+        self.assertEqual(blocked_single.status_code, status.HTTP_429_TOO_MANY_REQUESTS)
+        self.assertEqual(blocked_batch.status_code, status.HTTP_429_TOO_MANY_REQUESTS)
+
+        # A different environment's still-valid key gets an independent bucket.
+        staging_key = self.keys[Environment.Name.STAGING]
+        staging = self.post_single(staging_key, "staging-1")
+        self.assertEqual(staging.status_code, status.HTTP_201_CREATED, staging.data)
+
+
+class ProductionEntryPointTests(APITestCase):
+    def test_wsgi_and_asgi_default_to_hardened_production_settings(self):
+        backend_dir = Path(__file__).resolve().parents[3]
+        for entrypoint in ("wsgi", "asgi"):
+            with self.subTest(entrypoint=entrypoint):
+                child_env = os.environ.copy()
+                child_env.pop("DJANGO_SETTINGS_MODULE", None)
+                child_env.update(
+                    {
+                        "SECRET_KEY": "settings-test-secret-key",
+                        "ALLOWED_HOSTS": "audit.example.test",
+                        "DB_NAME": "plusops_test",
+                        "DB_USER": "plusops_test",
+                        "DB_PASSWORD": "plusops_test",
+                        "EMAIL_BACKEND": "django.core.mail.backends.smtp.EmailBackend",
+                        "APP_ENCRYPTION_KEYS": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+                        "CELERY_BROKER_URL": "redis://localhost:6379/0",
+                        "CELERY_RESULT_BACKEND": "redis://localhost:6379/1",
+                    }
+                )
+                script = (
+                    f"import config.{entrypoint}\n"
+                    "from django.conf import settings\n"
+                    "assert settings.SETTINGS_MODULE == 'config.settings.production'\n"
+                    "assert settings.DEBUG is False\n"
+                    "assert settings.ALLOWED_HOSTS == ['audit.example.test']\n"
+                    "assert settings.SECURE_SSL_REDIRECT is True\n"
+                    "assert settings.SESSION_COOKIE_SECURE is True\n"
+                    "assert settings.CSRF_COOKIE_SECURE is True\n"
+                    "assert settings.CACHES['default']['BACKEND'] == "
+                    "'django.core.cache.backends.db.DatabaseCache'\n"
+                )
+                result = subprocess.run(
+                    [sys.executable, "-c", script],
+                    cwd=backend_dir,
+                    env=child_env,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)

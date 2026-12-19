@@ -4,9 +4,15 @@ import re
 
 from django.db import IntegrityError, transaction
 from django.db.models import F
+from django.utils.dateparse import parse_datetime
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
+from apps.common.signals import (
+    issue_priority_changed,
+    issue_reopened,
+    issue_status_changed,
+)
 from apps.workspaces.models import Membership
 
 from .models import Issue, IssueActivity, IssueAffectedUser
@@ -87,6 +93,15 @@ def group_event(event):
         return None
     if event.issue_id:
         return event.issue
+    occurred_at = event.occurred_at
+    if isinstance(occurred_at, str):
+        occurred_at = parse_datetime(occurred_at)
+        if occurred_at is None:
+            raise ValidationError({"occurred_at": "Use a valid ISO 8601 timestamp."})
+        event.occurred_at = occurred_at
+    if timezone.is_naive(occurred_at):
+        occurred_at = timezone.make_aware(occurred_at)
+        event.occurred_at = occurred_at
     exception = _exception_data(event)
     fingerprint = fingerprint_event(event)
     title = str(exception.get("message") or event.message or event.event_type)[:500]
@@ -113,8 +128,8 @@ def group_event(event):
                     title=title,
                     culprit=culprit,
                     exception_type=str(exception.get("type") or event.event_type)[:255],
-                    first_seen=event.occurred_at,
-                    last_seen=event.occurred_at,
+                    first_seen=occurred_at,
+                    last_seen=occurred_at,
                     occurrence_count=0,
                 )
         except IntegrityError:
@@ -133,11 +148,11 @@ def group_event(event):
         )
         issue.status = Issue.Status.UNRESOLVED
         issue.resolved_at = None
-        from apps.alerts.services import process_issue_reopened
-
-        process_issue_reopened(issue=issue, activity=reopened_activity)
-    issue.first_seen = min(issue.first_seen, event.occurred_at)
-    issue.last_seen = max(issue.last_seen, event.occurred_at)
+        issue_reopened.send(
+            sender=Issue, issue=issue, activity=reopened_activity, actor=None
+        )
+    issue.first_seen = min(issue.first_seen, occurred_at)
+    issue.last_seen = max(issue.last_seen, occurred_at)
     issue.occurrence_count = F("occurrence_count") + 1
     issue.save(
         update_fields=(
@@ -189,13 +204,10 @@ def _change_status(*, issue, actor, target, action, timestamp_field):
         new_value=target,
     )
     if action == IssueActivity.Action.REOPENED and previous == Issue.Status.RESOLVED:
-        from apps.alerts.services import process_issue_reopened
-
-        process_issue_reopened(issue=issue, activity=activity)
-    elif target != Issue.Status.UNRESOLVED:
-        from apps.alerts.services import resolve_issue_alerts
-
-        resolve_issue_alerts(issue=issue)
+        issue_reopened.send(sender=Issue, issue=issue, activity=activity, actor=actor)
+    issue_status_changed.send(
+        sender=Issue, issue=issue, previous_status=previous, actor=actor
+    )
     return issue
 
 
@@ -288,7 +300,5 @@ def set_priority(*, issue, actor, priority):
             new_value=priority,
         )
         if priority == Issue.Priority.CRITICAL:
-            from apps.alerts.services import process_critical_issue
-
-            process_critical_issue(issue=issue)
+            issue_priority_changed.send(sender=Issue, issue=issue, actor=actor)
     return issue

@@ -6,6 +6,7 @@ from apps.issues import selectors, services
 from apps.issues.api.serializers import (
     ActivitySerializer,
     AssignmentSerializer,
+    IssueFilterSerializer,
     IssueSerializer,
     PrioritySerializer,
 )
@@ -36,20 +37,9 @@ class IssueListView(WorkspaceAPIView):
         project = get_project(workspace=workspace, project_id=project_id)
         if project is None:
             raise NotFound("Project not found.")
-        params = request.query_params
-        filters = {
-            key: params.get(key)
-            for key in (
-                "environment_id",
-                "status",
-                "priority",
-                "assigned_to_id",
-                "first_seen",
-                "last_seen",
-                "search",
-                "ordering",
-            )
-        }
+        serializer = IssueFilterSerializer(data=request.query_params)
+        serializer.is_valid(raise_exception=True)
+        filters = serializer.validated_data
         return self.paginate(
             selectors.project_issues(project=project, filters=filters), IssueSerializer
         )

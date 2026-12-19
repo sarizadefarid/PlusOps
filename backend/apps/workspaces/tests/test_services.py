@@ -1,10 +1,11 @@
 from datetime import timedelta
 
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
 from apps.accounts.models import User
+from apps.common.crypto import decrypt_secret
 from apps.workspaces.models import Membership, Role, Workspace
 from apps.workspaces.services.common import ensure_system_roles
 from apps.workspaces.services.invitation_service import (
@@ -24,6 +25,7 @@ from apps.workspaces.services.workspace_service import (
 )
 
 
+@override_settings(APP_ENCRYPTION_KEYS=["AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="])
 class WorkspaceServiceTests(TestCase):
     def setUp(self):
         self.owner = User.objects.create_user(
@@ -58,12 +60,13 @@ class WorkspaceServiceTests(TestCase):
         invitee = User.objects.create_user(
             email="person@example.com", password="A-strong-pass-123"
         )
-        invitation, token = create_invitation(
+        invitation = create_invitation(
             workspace=self.workspace,
             actor=self.owner,
             email=invitee.email,
             role=self.roles[Role.BuiltIn.MEMBER],
         )
+        token = decrypt_secret(invitation.delivery_token_encrypted)
         with self.assertRaises(PermissionDenied):
             accept_invitation(raw_token=token, user=self.owner)
         membership = accept_invitation(raw_token=token, user=invitee)
@@ -105,10 +108,11 @@ class WorkspaceServiceTests(TestCase):
 
     def test_expired_invitation_cannot_be_accepted(self):
         invitee = User.objects.create_user(email="expired@example.com", password="A-strong-pass-123")
-        invitation, token = create_invitation(
+        invitation = create_invitation(
             workspace=self.workspace, actor=self.owner, email=invitee.email,
             role=self.roles[Role.BuiltIn.MEMBER],
         )
+        token = decrypt_secret(invitation.delivery_token_encrypted)
         type(invitation).objects.filter(pk=invitation.pk).update(
             expires_at=timezone.now() - timedelta(seconds=1)
         )

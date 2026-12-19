@@ -23,8 +23,4 @@ class InvitationSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Invitation
-        fields = ("id", "email", "role_id", "role_name", "status", "invited_by_id", "expires_at", "created_at", "accepted_at", "revoked_at")
-
-
-class InvitationCreatedSerializer(InvitationSerializer):
-    token = serializers.CharField(read_only=True)
+        fields = ("id", "email", "role_id", "role_name", "status", "delivery_status", "delivery_attempts", "delivery_error", "invited_by_id", "expires_at", "created_at", "accepted_at", "revoked_at")

@@ -71,7 +71,9 @@ def create_project(*, workspace, actor, name, platform, description="", website_
         workspace=workspace, actor=actor, permission="project.create"
     )
     _ensure_capacity(workspace=workspace)
-    if Project.objects.filter(workspace=workspace, name=name).exists():
+    if Project.objects.filter(
+        workspace=workspace, name=name, deleted_at__isnull=True
+    ).exists():
         raise ProjectConflict(
             "A project with this name already exists in the workspace."
         )

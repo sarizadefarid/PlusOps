@@ -1,6 +1,6 @@
 from unittest.mock import patch
 
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.utils import timezone
 
 from apps.accounts.models import User
@@ -11,6 +11,7 @@ from apps.projects.services import create_project
 from apps.workspaces.services.workspace_service import create_workspace
 
 
+@override_settings(APP_ENCRYPTION_KEYS=["AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="])
 class AlertNotificationTests(TestCase):
     def setUp(self):
         self.owner = User.objects.create_user(email="notify@example.com", password="Strong-pass-123")
@@ -53,6 +54,8 @@ class AlertNotificationTests(TestCase):
         delivery, channel = self.make_delivery(
             NotificationChannel.Type.WEBHOOK, email="", webhook_url="https://hooks.example.com/secret-token"
         )
+        self.assertNotIn("secret-token", channel.webhook_url_encrypted)
+        self.assertEqual(channel.webhook_url, "https://hooks.example.com/secret-token")
         self.assertTrue(deliver_delivery(delivery.pk))
         post.assert_called_once()
         delivery.refresh_from_db()

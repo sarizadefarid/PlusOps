@@ -126,7 +126,7 @@ class NotificationChannel(models.Model):
     channel_type = models.CharField(max_length=12, choices=Type.choices)
     email = models.EmailField(blank=True)
     # Never return this value from API serializers; webhook URLs commonly contain secrets.
-    webhook_url = models.URLField(blank=True, max_length=2048)
+    webhook_url_encrypted = models.TextField(blank=True)
     active = models.BooleanField(default=True)
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -141,8 +141,12 @@ class NotificationChannel(models.Model):
         constraints: ClassVar = [
             models.CheckConstraint(
                 condition=(
-                    Q(channel_type="email", email__gt="", webhook_url="")
-                    | Q(channel_type="webhook", webhook_url__gt="", email="")
+                    Q(channel_type="email", email__gt="", webhook_url_encrypted="")
+                    | Q(
+                        channel_type="webhook",
+                        webhook_url_encrypted__gt="",
+                        email="",
+                    )
                 ),
                 name="alert_channel_type_configuration_valid",
             )
@@ -150,6 +154,24 @@ class NotificationChannel(models.Model):
 
     def __str__(self):
         return f"{self.name} ({self.channel_type})"
+
+    @property
+    def webhook_url(self):
+        from apps.common.crypto import decrypt_secret
+
+        return decrypt_secret(self.webhook_url_encrypted)
+
+    @webhook_url.setter
+    def webhook_url(self, value):
+        self._pending_webhook_url = value or ""
+
+    def save(self, *args, **kwargs):
+        from apps.common.crypto import encrypt_secret
+
+        if hasattr(self, "_pending_webhook_url"):
+            self.webhook_url_encrypted = encrypt_secret(self._pending_webhook_url)
+            del self._pending_webhook_url
+        return super().save(*args, **kwargs)
 
 
 class AlertRuleChannel(models.Model):
@@ -227,6 +249,7 @@ class AlertDelivery(models.Model):
     last_attempt_at = models.DateTimeField(null=True, blank=True)
     delivered_at = models.DateTimeField(null=True, blank=True)
     next_attempt_at = models.DateTimeField(null=True, blank=True)
+    task_queued_at = models.DateTimeField(null=True, blank=True)
     error_message = models.CharField(max_length=500, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

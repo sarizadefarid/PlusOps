@@ -6,8 +6,10 @@ from django.db import IntegrityError, transaction
 from django.utils import timezone
 from rest_framework.exceptions import AuthenticationFailed, ValidationError
 
+from apps.common.signals import event_ingested
 from apps.projects.models import APIKey, Project
 
+from .redaction import redact_json
 from .models import Event
 
 MAX_BATCH_SIZE = 100
@@ -84,8 +86,8 @@ def normalize_event(data):
     data["message"] = data.get("message", "").strip()
     if len(data["message"]) > 4000:
         raise ValidationError({"message": "Must not exceed 4000 characters."})
-    data["payload"] = _validate_json(data.get("payload", {}), "payload")
-    data["context"] = _validate_json(data.get("context", {}), "context")
+    data["payload"] = redact_json(_validate_json(data.get("payload", {}), "payload"))
+    data["context"] = redact_json(_validate_json(data.get("context", {}), "context"))
     occurred = data.get("occurred_at")
     if occurred is None:
         data["occurred_at"] = timezone.now()
@@ -129,9 +131,7 @@ def ingest_one(*, environment, data):
             event = Event.objects.create(
                 project=project, environment=environment, **values
             )
-            from apps.issues.services import group_event
-
-            group_event(event)
+            event_ingested.send(sender=Event, event=event)
         return event, True
     except IntegrityError:
         if external_id:

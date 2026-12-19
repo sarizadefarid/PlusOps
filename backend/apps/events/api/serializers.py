@@ -1,3 +1,5 @@
+from datetime import timedelta
+
 from rest_framework import serializers
 
 from apps.events.models import Event
@@ -53,3 +55,36 @@ class BatchIngestSerializer(serializers.Serializer):
     events = serializers.ListField(
         child=serializers.JSONField(), allow_empty=False, max_length=100
     )
+
+
+class EventFilterSerializer(serializers.Serializer):
+    environment_id = serializers.UUIDField(required=False)
+    category = serializers.ChoiceField(choices=Event.Category.choices, required=False)
+    level = serializers.ChoiceField(choices=Event.Level.choices, required=False)
+    event_type = serializers.CharField(required=False, max_length=120)
+    from_date = serializers.DateTimeField(source="from", required=False)
+    to_date = serializers.DateTimeField(source="to", required=False)
+    release = serializers.CharField(required=False, max_length=120)
+    sdk_name = serializers.CharField(required=False, max_length=100)
+    search = serializers.CharField(required=False, max_length=200)
+    ordering = serializers.ChoiceField(
+        choices=(
+            "received_at", "-received_at", "occurred_at", "-occurred_at"
+        ),
+        required=False,
+    )
+
+    def validate(self, attrs):
+        start, end = attrs.get("from"), attrs.get("to")
+        if (start is None) != (end is None):
+            raise serializers.ValidationError(
+                {"date_range": "Provide both from and to timestamps."}
+            )
+        if start is not None:
+            if start > end:
+                raise serializers.ValidationError({"to": "Must be after from."})
+            if end - start > timedelta(days=366):
+                raise serializers.ValidationError(
+                    {"date_range": "Event queries cannot span more than 366 days."}
+                )
+        return attrs

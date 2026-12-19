@@ -224,35 +224,41 @@ def issue_breakdowns(*, workspace, project_id=None, environment_id=None):
     }
 
 
-def project_comparison(*, workspace, start=None, end=None):
-    projects = Project.objects.filter(
-        workspace=workspace, deleted_at__isnull=True
-    ).order_by("name", "id")
-    rows = []
-    for project in projects:
-        _, _, events, issues = scoped_querysets(
-            workspace=workspace, project_id=project.pk, start=start, end=end
-        )
-        counts = events.aggregate(
+def project_comparison(*, workspace, project_id=None, start=None, end=None):
+    projects, _, events, issues = scoped_querysets(
+        workspace=workspace, project_id=project_id, start=start, end=end
+    )
+    event_counts = {
+        row["project_id"]: row
+        for row in events.values("project_id")
+        .annotate(
             total=Count("id"), errors=Count("id", filter=Q(level__in=ERROR_LEVELS))
         )
-        issue_counts = issues.aggregate(
+    }
+    issue_counts = {
+        row["project_id"]: row
+        for row in issues.values("project_id")
+        .annotate(
             total=Count("id"),
             unresolved=Count("id", filter=Q(status=Issue.Status.UNRESOLVED)),
             critical=Count("id", filter=Q(priority=Issue.Priority.CRITICAL)),
         )
+    }
+    rows = []
+    for project in projects.order_by("name", "id"):
+        counts = event_counts.get(project.pk, {})
+        issue_row = issue_counts.get(project.pk, {})
+        total, errors = counts.get("total", 0), counts.get("errors", 0)
         rows.append(
             {
                 "project_id": project.pk,
                 "project_name": project.name,
-                "events": counts["total"],
-                "errors": counts["errors"],
-                "error_rate": round(counts["errors"] * 100 / counts["total"], 2)
-                if counts["total"]
-                else 0.0,
-                "issues": issue_counts["total"],
-                "unresolved_issues": issue_counts["unresolved"],
-                "critical_issues": issue_counts["critical"],
+                "events": total,
+                "errors": errors,
+                "error_rate": round(errors * 100 / total, 2) if total else 0.0,
+                "issues": issue_row.get("total", 0),
+                "unresolved_issues": issue_row.get("unresolved", 0),
+                "critical_issues": issue_row.get("critical", 0),
             }
         )
     return sorted(
@@ -261,29 +267,41 @@ def project_comparison(*, workspace, start=None, end=None):
 
 
 def environment_comparison(*, workspace, project_id=None, start=None, end=None):
-    projects, environments, events, issues = scoped_querysets(
+    _, environments, events, issues = scoped_querysets(
         workspace=workspace, project_id=project_id, start=start, end=end
     )
-    rows = []
-    for env in environments.order_by("name", "id"):
-        ev = events.filter(environment=env)
-        iss = issues.filter(environment=env)
-        counts = ev.aggregate(
+    event_counts = {
+        row["environment_id"]: row
+        for row in events.values("environment_id")
+        .annotate(
             total=Count("id"), errors=Count("id", filter=Q(level__in=ERROR_LEVELS))
         )
+    }
+    issue_counts = {
+        row["environment_id"]: row
+        for row in issues.values("environment_id")
+        .annotate(
+            total=Count("id"),
+            unresolved=Count("id", filter=Q(status=Issue.Status.UNRESOLVED)),
+            critical=Count("id", filter=Q(priority=Issue.Priority.CRITICAL)),
+        )
+    }
+    rows = []
+    for env in environments.order_by("name", "id"):
+        counts = event_counts.get(env.pk, {})
+        issue_row = issue_counts.get(env.pk, {})
+        total, errors = counts.get("total", 0), counts.get("errors", 0)
         rows.append(
             {
                 "environment_id": env.pk,
                 "name": env.name,
                 "project_id": env.project_id,
-                "events": counts["total"],
-                "errors": counts["errors"],
-                "error_rate": round(counts["errors"] * 100 / counts["total"], 2)
-                if counts["total"]
-                else 0.0,
-                "issues": iss.count(),
-                "unresolved_issues": iss.filter(status=Issue.Status.UNRESOLVED).count(),
-                "critical_issues": iss.filter(priority=Issue.Priority.CRITICAL).count(),
+                "events": total,
+                "errors": errors,
+                "error_rate": round(errors * 100 / total, 2) if total else 0.0,
+                "issues": issue_row.get("total", 0),
+                "unresolved_issues": issue_row.get("unresolved", 0),
+                "critical_issues": issue_row.get("critical", 0),
             }
         )
     return rows
