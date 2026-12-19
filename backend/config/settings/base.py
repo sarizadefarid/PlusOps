@@ -37,6 +37,7 @@ INSTALLED_APPS = [
     "apps.workspaces.apps.WorkspacesConfig",
     "apps.projects.apps.ProjectsConfig",
     "apps.events.apps.EventsConfig",
+    "apps.issues.apps.IssuesConfig",
     
 ]
 

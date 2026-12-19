@@ -11,6 +11,8 @@ PERMISSION_CATALOG = {
     "workspace.suspend": "Suspend workspace",
     "project.read": "Read projects",
     "project.create": "Create projects",
+    "issue.read": "Read issues and events",
+    "issue.manage": "Manage issue lifecycle, assignment, and priority",
     "member.read": "Read members",
     "member.invite": "Invite members",
     "member.invite.admin": "Invite administrators",
@@ -29,6 +31,8 @@ SYSTEM_ROLE_PERMISSIONS = {
         "workspace.read",
         "workspace.update",
         "project.read",
+        "issue.read",
+        "issue.manage",
         "project.create",
         "member.read",
         "member.invite",
@@ -37,8 +41,8 @@ SYSTEM_ROLE_PERMISSIONS = {
         "role.read",
         "audit_log.read",
     ),
-    "member": ("workspace.read", "member.read", "project.read", "project.create"),
-    "viewer": ("workspace.read", "member.read", "role.read", "project.read"),
+    "member": ("workspace.read", "member.read", "project.read", "project.create", "issue.read", "issue.manage"),
+    "viewer": ("workspace.read", "member.read", "role.read", "project.read", "issue.read"),
 }
 
 

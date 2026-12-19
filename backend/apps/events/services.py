@@ -129,6 +129,9 @@ def ingest_one(*, environment, data):
             event = Event.objects.create(
                 project=project, environment=environment, **values
             )
+            from apps.issues.services import group_event
+
+            group_event(event)
         return event, True
     except IntegrityError:
         if external_id:

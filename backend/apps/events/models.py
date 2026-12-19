@@ -36,6 +36,9 @@ class Event(models.Model):
     release = models.CharField(max_length=120, blank=True)
     sdk_name = models.CharField(max_length=100, blank=True)
     sdk_version = models.CharField(max_length=64, blank=True)
+    issue = models.ForeignKey(
+        "issues.Issue", null=True, blank=True, on_delete=models.SET_NULL, related_name="events"
+    )
 
     class Meta:
         ordering = ("-received_at", "-id")
