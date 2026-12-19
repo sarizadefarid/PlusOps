@@ -38,6 +38,8 @@ INSTALLED_APPS = [
     "apps.projects.apps.ProjectsConfig",
     "apps.events.apps.EventsConfig",
     "apps.issues.apps.IssuesConfig",
+    "apps.analytics.apps.AnalyticsConfig",
+    "apps.alerts.apps.AlertsConfig",
     
 ]
 

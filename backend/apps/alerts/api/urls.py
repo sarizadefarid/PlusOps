@@ -1,0 +1,112 @@
+from django.urls import path
+
+from apps.alerts.api.views import (
+    ActivateAlertRuleView,
+    AlertInstanceDeliveriesView,
+    AlertInstanceDetailView,
+    AlertInstanceListView,
+    AlertRuleDetailView,
+    AlertRuleListCreateView,
+    DisableAlertRuleView,
+    NotificationChannelDetailView,
+    NotificationChannelListCreateView,
+    PauseAlertRuleView,
+)
+
+app_name = "alerts"
+
+urlpatterns = [
+    path("alerts/rules/", AlertRuleListCreateView.as_view(), name="rule-list-create"),
+    path(
+        "alerts/rules/<uuid:rule_id>/",
+        AlertRuleDetailView.as_view(),
+        name="rule-detail",
+    ),
+    path(
+        "alerts/rules/<uuid:rule_id>/pause/",
+        PauseAlertRuleView.as_view(),
+        name="rule-pause",
+    ),
+    path(
+        "alerts/rules/<uuid:rule_id>/activate/",
+        ActivateAlertRuleView.as_view(),
+        name="rule-activate",
+    ),
+    path(
+        "alerts/rules/<uuid:rule_id>/disable/",
+        DisableAlertRuleView.as_view(),
+        name="rule-disable",
+    ),
+    path("alerts/instances/", AlertInstanceListView.as_view(), name="instance-list"),
+    path(
+        "alerts/instances/<uuid:instance_id>/",
+        AlertInstanceDetailView.as_view(),
+        name="instance-detail",
+    ),
+    path(
+        "alerts/instances/<uuid:instance_id>/deliveries/",
+        AlertInstanceDeliveriesView.as_view(),
+        name="instance-deliveries",
+    ),
+    path(
+        "alerts/channels/",
+        NotificationChannelListCreateView.as_view(),
+        name="channel-list-create",
+    ),
+    path(
+        "alerts/channels/<uuid:channel_id>/",
+        NotificationChannelDetailView.as_view(),
+        name="channel-detail",
+    ),
+    # Nested aliases match the Projects, Events, and Issues workspace-scoped routes.
+    path(
+        "workspaces/<uuid:workspace_id>/alerts/rules/",
+        AlertRuleListCreateView.as_view(),
+        name="workspace-rule-list-create",
+    ),
+    path(
+        "workspaces/<uuid:workspace_id>/alerts/rules/<uuid:rule_id>/",
+        AlertRuleDetailView.as_view(),
+        name="workspace-rule-detail",
+    ),
+    path(
+        "workspaces/<uuid:workspace_id>/alerts/rules/<uuid:rule_id>/pause/",
+        PauseAlertRuleView.as_view(),
+        name="workspace-rule-pause",
+    ),
+    path(
+        "workspaces/<uuid:workspace_id>/alerts/rules/<uuid:rule_id>/activate/",
+        ActivateAlertRuleView.as_view(),
+        name="workspace-rule-activate",
+    ),
+    path(
+        "workspaces/<uuid:workspace_id>/alerts/rules/<uuid:rule_id>/disable/",
+        DisableAlertRuleView.as_view(),
+        name="workspace-rule-disable",
+    ),
+    path(
+        "workspaces/<uuid:workspace_id>/alerts/instances/",
+        AlertInstanceListView.as_view(),
+        name="workspace-instance-list",
+    ),
+    path(
+        "workspaces/<uuid:workspace_id>/alerts/instances/<uuid:instance_id>/",
+        AlertInstanceDetailView.as_view(),
+        name="workspace-instance-detail",
+    ),
+    path(
+        "workspaces/<uuid:workspace_id>/alerts/instances/<uuid:instance_id>/deliveries/",
+        AlertInstanceDeliveriesView.as_view(),
+        name="workspace-instance-deliveries",
+    ),
+    path(
+        "workspaces/<uuid:workspace_id>/alerts/channels/",
+        NotificationChannelListCreateView.as_view(),
+        name="workspace-channel-list-create",
+    ),
+    path(
+        "workspaces/<uuid:workspace_id>/alerts/channels/<uuid:channel_id>/",
+        NotificationChannelDetailView.as_view(),
+        name="workspace-channel-detail",
+    ),
+]

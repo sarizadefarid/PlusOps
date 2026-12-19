@@ -125,7 +125,7 @@ def group_event(event):
             )
     issue = Issue.objects.select_for_update().get(pk=issue.pk)
     if issue.status == Issue.Status.RESOLVED:
-        IssueActivity.objects.create(
+        reopened_activity = IssueActivity.objects.create(
             issue=issue,
             action=IssueActivity.Action.REOPENED,
             previous_value=Issue.Status.RESOLVED,
@@ -133,6 +133,9 @@ def group_event(event):
         )
         issue.status = Issue.Status.UNRESOLVED
         issue.resolved_at = None
+        from apps.alerts.services import process_issue_reopened
+
+        process_issue_reopened(issue=issue, activity=reopened_activity)
     issue.first_seen = min(issue.first_seen, event.occurred_at)
     issue.last_seen = max(issue.last_seen, event.occurred_at)
     issue.occurrence_count = F("occurrence_count") + 1
@@ -178,13 +181,21 @@ def _change_status(*, issue, actor, target, action, timestamp_field):
         else None
     )
     issue.save(update_fields=("status", "resolved_at", "ignored_at", "updated_at"))
-    IssueActivity.objects.create(
+    activity = IssueActivity.objects.create(
         issue=issue,
         actor=actor,
         action=action,
         previous_value=previous,
         new_value=target,
     )
+    if action == IssueActivity.Action.REOPENED and previous == Issue.Status.RESOLVED:
+        from apps.alerts.services import process_issue_reopened
+
+        process_issue_reopened(issue=issue, activity=activity)
+    elif target != Issue.Status.UNRESOLVED:
+        from apps.alerts.services import resolve_issue_alerts
+
+        resolve_issue_alerts(issue=issue)
     return issue
 
 
@@ -276,4 +287,8 @@ def set_priority(*, issue, actor, priority):
             previous_value=previous,
             new_value=priority,
         )
+        if priority == Issue.Priority.CRITICAL:
+            from apps.alerts.services import process_critical_issue
+
+            process_critical_issue(issue=issue)
     return issue
