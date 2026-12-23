@@ -1,10 +1,10 @@
 import re
 
 from django.core import mail
-from django.test import override_settings
+from django.test import SimpleTestCase, override_settings
 from django.urls import reverse
 from rest_framework import status
-from rest_framework.test import APITestCase
+from rest_framework.test import APIRequestFactory, APITestCase
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from .models import AccountToken, User
@@ -200,3 +200,30 @@ class AccountsAPITests(APITestCase):
             "email": user.email, "token": token, "new_password": "Reset-Secure-Password-482!",
         }, format="json")
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+
+class ThrottleClientIdentTests(SimpleTestCase):
+    """Rate limits must key on the client IP that the trusted proxy saw."""
+
+    def ident(self, num_proxies, remote_addr="172.21.0.5", forwarded_for=None):
+        meta = {"REMOTE_ADDR": remote_addr}
+        if forwarded_for is not None:
+            meta["HTTP_X_FORWARDED_FOR"] = forwarded_for
+        request = APIRequestFactory().post("/api/accounts/login/", **meta)
+        with override_settings(REST_FRAMEWORK={"NUM_PROXIES": num_proxies}):
+            return LoginThrottle().get_ident(request)
+
+    def test_client_ip_added_by_nginx_is_used(self):
+        self.assertEqual(self.ident(1, forwarded_for="203.0.113.7"), "203.0.113.7")
+
+    def test_client_supplied_forwarded_for_cannot_spoof_the_ident(self):
+        # Nginx appends the real peer address to whatever the client sent.
+        self.assertEqual(self.ident(1, forwarded_for="198.51.100.1, 203.0.113.7"), "203.0.113.7")
+
+    def test_load_balancer_in_front_of_nginx(self):
+        self.assertEqual(
+            self.ident(2, forwarded_for="198.51.100.1, 203.0.113.7, 10.0.0.2"), "203.0.113.7"
+        )
+
+    def test_direct_request_without_proxy_header_uses_peer_address(self):
+        self.assertEqual(self.ident(1, remote_addr="203.0.113.9"), "203.0.113.9")

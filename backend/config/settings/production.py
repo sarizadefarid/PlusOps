@@ -70,6 +70,14 @@ X_FRAME_OPTIONS = "DENY"
 if env.bool("TRUST_PROXY_SSL_HEADER", default=False):  # noqa: F405
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 
+# Number of trusted proxies that append to X-Forwarded-For (Nginx alone: 1).
+# DRF throttles read the client IP that many entries from the right, so
+# client-supplied X-Forwarded-For values cannot spoof or dodge rate limits.
+TRUSTED_PROXY_COUNT = env.int("TRUSTED_PROXY_COUNT", default=1)  # noqa: F405
+if TRUSTED_PROXY_COUNT < 0:
+    raise ImproperlyConfigured("TRUSTED_PROXY_COUNT must be 0 or greater.")
+REST_FRAMEWORK = {**REST_FRAMEWORK, "NUM_PROXIES": TRUSTED_PROXY_COUNT}  # noqa: F405
+
 if EMAIL_BACKEND == "django.core.mail.backends.console.EmailBackend":  # noqa: F405
     raise ImproperlyConfigured(
         "Configure a production EMAIL_BACKEND; the console backend is development-only."

@@ -109,6 +109,7 @@ class ProductionEntryPointTests(APITestCase):
             with self.subTest(entrypoint=entrypoint):
                 child_env = os.environ.copy()
                 child_env.pop("DJANGO_SETTINGS_MODULE", None)
+                child_env.pop("TRUSTED_PROXY_COUNT", None)
                 child_env.update(
                     {
                         "SECRET_KEY": PRODUCTION_TEST_SECRET_KEY,
@@ -133,6 +134,7 @@ class ProductionEntryPointTests(APITestCase):
                     "assert settings.CSRF_COOKIE_SECURE is True\n"
                     "assert settings.CACHES['default']['BACKEND'] == "
                     "'django.core.cache.backends.db.DatabaseCache'\n"
+                    "assert settings.REST_FRAMEWORK['NUM_PROXIES'] == 1\n"
                 )
                 result = subprocess.run(
                     [sys.executable, "-c", script],

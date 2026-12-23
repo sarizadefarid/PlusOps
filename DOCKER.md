@@ -176,6 +176,14 @@ Once a CA-issued certificate is verified, set `SECURE_HSTS_SECONDS=31536000` in 
 
 If something in front of Nginx terminates TLS, Nginx must pass on that proxy's `X-Forwarded-Proto` instead of forcing `https`, and must listen on port 80 only. Change the template before you do this; otherwise you get redirect loops.
 
+Also set `TRUSTED_PROXY_COUNT=2` so rate limits still see the real client IP, and make sure that proxy appends the client address to `X-Forwarded-For`.
+
+### Client IP and rate limits
+
+Login, registration and other sensitive endpoints are rate-limited per client IP. Nginx appends the address it sees to `X-Forwarded-For`, and Django reads the client IP `TRUSTED_PROXY_COUNT` entries from the right (default 1). Values a client puts in `X-Forwarded-For` are therefore ignored and cannot be used to dodge the limits.
+
+> **Docker Desktop (Windows/macOS):** published ports go through Docker's port forwarder, so Nginx sees every client as the Docker gateway (e.g. `172.20.0.1`) and all clients share one limit. On a Linux server with the default Docker networking, the real client IP is preserved. Check with `docker compose logs nginx`: the first field of each access-log line is the IP the rate limits use.
+
 ## 6. Initial setup
 
 Run from the repository root (where `compose.yaml` is):
