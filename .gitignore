@@ -15,6 +15,13 @@ staticfiles/
 .env
 .env.*
 !.env.example
+!.env.docker.example
+
+# Docker runtime artifacts
+nginx/certs/
+backups/
+celerybeat-schedule*
+celerybeat.pid
 
 # Frontend
 node_modules/

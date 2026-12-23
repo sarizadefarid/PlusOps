@@ -1,0 +1,46 @@
+# Secrets: configuration reaches containers only at runtime via env vars.
+.env
+.env.*
+*.pem
+*.key
+
+# Python environments and caches
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# VCS
+.git/
+.gitignore
+.gitattributes
+
+# Test and coverage artifacts (test modules themselves stay, so the suite can
+# run inside the container)
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+.pytest_cache/
+.tox/
+
+# Local runtime data: lives in volumes, never in the image
+media/
+staticfiles/
+db.sqlite3
+celerybeat-schedule*
+celerybeat.pid
+*.log
+
+# Editors and OS
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
+
+# Build files
+Dockerfile
+.dockerignore

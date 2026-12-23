@@ -73,7 +73,36 @@ class IngestionThrottleTests(APITestCase):
         self.assertEqual(staging.status_code, status.HTTP_201_CREATED, staging.data)
 
 
+PRODUCTION_TEST_SECRET_KEY = "settings-test-secret-key-0123456789abcdefghijklmnopqrstuvwxyz"
+
+
 class ProductionEntryPointTests(APITestCase):
+    def test_production_settings_reject_weak_secret_key(self):
+        backend_dir = Path(__file__).resolve().parents[3]
+        for weak_key in ("short-key", "django-insecure-" + "x" * 60):
+            with self.subTest(secret_key=weak_key[:20]):
+                child_env = os.environ.copy()
+                child_env.update(
+                    {
+                        "DJANGO_SETTINGS_MODULE": "config.settings.production",
+                        "SECRET_KEY": weak_key,
+                        "ALLOWED_HOSTS": "audit.example.test",
+                        "DB_NAME": "plusops_test",
+                        "DB_USER": "plusops_test",
+                        "DB_PASSWORD": "plusops_test",
+                    }
+                )
+                result = subprocess.run(
+                    [sys.executable, "-c", "import django; django.setup()"],
+                    cwd=backend_dir,
+                    env=child_env,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("SECRET_KEY must be a long, random", result.stderr)
+
     def test_wsgi_and_asgi_default_to_hardened_production_settings(self):
         backend_dir = Path(__file__).resolve().parents[3]
         for entrypoint in ("wsgi", "asgi"):
@@ -82,7 +111,7 @@ class ProductionEntryPointTests(APITestCase):
                 child_env.pop("DJANGO_SETTINGS_MODULE", None)
                 child_env.update(
                     {
-                        "SECRET_KEY": "settings-test-secret-key",
+                        "SECRET_KEY": PRODUCTION_TEST_SECRET_KEY,
                         "ALLOWED_HOSTS": "audit.example.test",
                         "DB_NAME": "plusops_test",
                         "DB_USER": "plusops_test",
