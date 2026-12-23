@@ -8,3 +8,4 @@ drf-spectacular==0.30.0
 celery[redis]==5.7.0
 cryptography==51.0.1
 packaging>=23.2
+gunicorn==27.0.1

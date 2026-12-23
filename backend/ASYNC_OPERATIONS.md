@@ -5,7 +5,9 @@ PlusOps uses Redis as the Celery broker and result backend. Set
 Production requires both values and accepts `redis://` or TLS protected
 `rediss://` URLs. Keep credentials in the deployment secret store.
 
-Run these as separate long lived processes from the backend directory:
+With Docker, `compose.yaml` runs the worker and beat as the `celery_worker` and
+`celery_beat` services; see `../DOCKER.md`. Without Docker, run these as
+separate long lived processes from the backend directory:
 
 ```powershell
 python manage.py migrate

@@ -1,0 +1,175 @@
+# PlusOps production-style stack. See DOCKER.md before first use.
+#
+#   cp .env.docker.example .env     # then fill in real values
+#   docker compose up -d --build
+#
+# NEVER run `docker compose down -v` against real data: it deletes the
+# database, Redis, media and scheduler volumes.
+
+name: plusops
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+# Shared definition for every process that runs the backend image.
+x-backend: &backend-common
+  build:
+    context: ./backend
+    dockerfile: Dockerfile
+  image: plusops-backend:local
+  env_file:
+    - path: .env
+      required: true
+  environment:
+    # In-network topology is fixed here; everything else comes from .env.
+    DJANGO_SETTINGS_MODULE: config.settings.production
+    DB_HOST: db
+    DB_PORT: "5432"
+    CELERY_BROKER_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD is required}@redis:6379/0
+    CELERY_RESULT_BACKEND: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD is required}@redis:6379/1
+  depends_on:
+    db:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+  networks:
+    - data
+    - edge
+  restart: unless-stopped
+  logging: *default-logging
+
+services:
+  db:
+    image: postgres:18
+    environment:
+      POSTGRES_DB: ${DB_NAME:?DB_NAME is required}
+      POSTGRES_USER: ${DB_USER:?DB_USER is required}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is required}
+    volumes:
+      # PostgreSQL 18 images keep data under /var/lib/postgresql/18/docker.
+      - postgres_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    stop_grace_period: 60s
+    networks:
+      - data
+    restart: unless-stopped
+    logging: *default-logging
+
+  redis:
+    image: redis:8-alpine
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD is required}
+      REDISCLI_AUTH: ${REDIS_PASSWORD:?REDIS_PASSWORD is required}
+    # AOF persistence keeps queued Celery messages across restarts.
+    command: ["sh", "-c", "exec redis-server --appendonly yes --appendfsync everysec --requirepass \"$$REDIS_PASSWORD\""]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      - data
+    restart: unless-stopped
+    logging: *default-logging
+
+  backend:
+    <<: *backend-common
+    # Default image CMD: collectstatic, then Gunicorn on :8000 (internal only).
+    expose:
+      - "8000"
+    volumes:
+      - static_data:/app/staticfiles
+      - media_data:/app/media
+    healthcheck:
+      test: ["CMD", "python", "scripts/healthcheck.py"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    stop_grace_period: 40s
+
+  celery_worker:
+    <<: *backend-common
+    command: ["celery", "-A", "config", "worker", "--loglevel=INFO", "--events"]
+    volumes:
+      - media_data:/app/media
+    # SIGTERM = Celery warm shutdown: finish running tasks, then exit.
+    stop_signal: SIGTERM
+    stop_grace_period: 120s
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A config inspect ping --destination \"celery@$${HOSTNAME}\" --timeout 10 | grep -q pong"]
+      interval: 60s
+      timeout: 30s
+      retries: 3
+      start_period: 60s
+
+  celery_beat:
+    <<: *backend-common
+    # Exactly ONE beat instance must run; never scale this service.
+    # Empty --pidfile avoids a stale-pid lock after an unclean stop.
+    command:
+      - celery
+      - -A
+      - config
+      - beat
+      - --loglevel=INFO
+      - --schedule=/var/lib/celery/beat/celerybeat-schedule
+      - --pidfile=
+    volumes:
+      - celerybeat_data:/var/lib/celery/beat
+    stop_grace_period: 30s
+
+  nginx:
+    image: nginx:1.30-alpine
+    environment:
+      NGINX_SERVER_NAME: ${NGINX_SERVER_NAME:-localhost}
+      NGINX_HTTPS_PORT: ${NGINX_HTTPS_PORT:-443}
+    ports:
+      - "${NGINX_HTTP_PORT:-80}:80"
+      - "${NGINX_HTTPS_PORT:-443}:443"
+    volumes:
+      - ./nginx/templates:/etc/nginx/templates:ro
+      - ./nginx/certs:/etc/nginx/certs:ro
+      - static_data:/var/www/static:ro
+      - media_data:/var/www/media:ro
+      - certbot_webroot:/var/www/certbot:ro
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1/nginx-health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    networks:
+      - edge
+    restart: unless-stopped
+    logging: *default-logging
+
+networks:
+  # Database and Redis live here only; no route to the internet.
+  data:
+    internal: true
+  # Nginx (published ports) and processes needing outbound access
+  # (SMTP, alert webhooks).
+  edge: {}
+
+volumes:
+  postgres_data:
+  redis_data:
+  static_data:
+  media_data:
+  celerybeat_data:
+  certbot_webroot:
