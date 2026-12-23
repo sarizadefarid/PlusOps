@@ -68,8 +68,19 @@ services:
     environment:
       REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD is required}
       REDISCLI_AUTH: ${REDIS_PASSWORD:?REDIS_PASSWORD is required}
-    # AOF persistence keeps queued Celery messages across restarts.
-    command: ["sh", "-c", "exec redis-server --appendonly yes --appendfsync everysec --requirepass \"$$REDIS_PASSWORD\""]
+    # The password goes into a private config file (not argv, so it is not
+    # visible in process listings). Starting through the image entrypoint
+    # with "redis-server" first lets it fix /data ownership and drop root
+    # privileges to the "redis" user. AOF persistence keeps queued Celery
+    # messages across restarts.
+    command:
+      - sh
+      - -c
+      - |
+        umask 077
+        printf 'requirepass "%s"\n' "$$REDIS_PASSWORD" > /tmp/redis-auth.conf
+        chown redis:redis /tmp/redis-auth.conf
+        exec docker-entrypoint.sh redis-server /tmp/redis-auth.conf --appendonly yes --appendfsync everysec
     volumes:
       - redis_data:/data
     healthcheck:
