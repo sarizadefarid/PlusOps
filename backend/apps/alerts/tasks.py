@@ -1,4 +1,5 @@
 import logging
+import math
 from datetime import timedelta
 
 from celery import shared_task
@@ -58,10 +59,15 @@ def deliver_alert_delivery_task(self, delivery_id):
         raise RuntimeError(
             f"Alert delivery {delivery_id} exhausted {MAX_DELIVERY_ATTEMPTS} attempts."
         )
-    countdown = 1
-    if delivery.next_attempt_at:
-        countdown = max(1, int((delivery.next_attempt_at - timezone.now()).total_seconds()))
-    raise self.retry(countdown=countdown)
+    raise self.retry(countdown=_retry_countdown(delivery.next_attempt_at))
+
+
+def _retry_countdown(next_attempt_at):
+    # Round up: waking even a fraction of a second before next_attempt_at makes
+    # _claim_delivery skip the attempt and burn one of Celery's retries.
+    if next_attempt_at is None:
+        return 1
+    return max(1, math.ceil((next_attempt_at - timezone.now()).total_seconds()))
 
 
 @shared_task

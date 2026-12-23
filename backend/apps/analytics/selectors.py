@@ -1,8 +1,7 @@
-from datetime import timedelta
+from datetime import UTC, timedelta
 
 from django.db.models import Count, Q
 from django.db.models.functions import TruncDay, TruncHour, TruncMonth, TruncWeek
-from django.utils import timezone
 
 from apps.events.models import Event
 from apps.issues.models import Issue
@@ -88,7 +87,7 @@ def timeseries(
     truncate = TRUNCATORS[interval]
     event_rows = (
         events.filter(occurred_at__gte=start, occurred_at__lt=end)
-        .annotate(bucket=truncate("occurred_at", tzinfo=timezone.utc))
+        .annotate(bucket=truncate("occurred_at", tzinfo=UTC))
         .values("bucket")
         .annotate(
             total=Count("id"),
@@ -99,7 +98,7 @@ def timeseries(
     )
     issue_rows = (
         issues.filter(first_seen__gte=start, first_seen__lt=end)
-        .annotate(bucket=truncate("first_seen", tzinfo=timezone.utc))
+        .annotate(bucket=truncate("first_seen", tzinfo=UTC))
         .values("bucket")
         .annotate(new=Count("id"))
         .order_by("bucket")
@@ -113,7 +112,7 @@ def timeseries(
         resolved_rows = resolved_rows.filter(environment_id=environment_id)
     resolved_rows = (
         resolved_rows.filter(resolved_at__gte=start, resolved_at__lt=end)
-        .annotate(bucket=truncate("resolved_at", tzinfo=timezone.utc))
+        .annotate(bucket=truncate("resolved_at", tzinfo=UTC))
         .values("bucket")
         .annotate(resolved=Count("id"))
         .order_by("bucket")
