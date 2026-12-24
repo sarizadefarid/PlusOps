@@ -68,3 +68,14 @@ class APIKeyMetadataSerializer(serializers.ModelSerializer):
         model = APIKey
         fields = ("id", "environment", "created_at", "revoked_at")
         read_only_fields = fields
+
+
+class ProjectListQuerySerializer(serializers.Serializer):
+    """Query parameters of the project list endpoints.
+
+    ``search`` is a case-insensitive partial match on name or platform; an
+    empty value means no search. ``include_archived`` keeps its original
+    lenient parsing in the view and is not validated here.
+    """
+
+    search = serializers.CharField(required=False, allow_blank=True, max_length=150)

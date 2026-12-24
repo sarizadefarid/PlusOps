@@ -1,15 +1,26 @@
 from rest_framework import status
 from rest_framework.response import Response
 
-from apps.workspaces.selectors.workspace_selectors import get_user_workspaces
+from apps.workspaces.selectors.workspace_selectors import (
+    get_user_archived_workspaces, get_user_workspaces,
+)
 from apps.workspaces.services import workspace_service
-from apps.workspaces.api.serializers import WorkspaceCreateSerializer, WorkspaceSerializer
+from apps.workspaces.api.serializers import (
+    WorkspaceCreateSerializer, WorkspaceListQuerySerializer, WorkspaceSerializer,
+)
 from .base import WorkspaceAPIView
+
+
+def _search_param(request):
+    query = WorkspaceListQuerySerializer(data=request.query_params)
+    query.is_valid(raise_exception=True)
+    return query.validated_data.get("search")
 
 
 class WorkspaceCollectionView(WorkspaceAPIView):
     def get(self, request):
-        return self.paginate(get_user_workspaces(user=request.user), WorkspaceSerializer)
+        workspaces = get_user_workspaces(user=request.user, search=_search_param(request))
+        return self.paginate(workspaces, WorkspaceSerializer)
 
     def post(self, request):
         serializer = WorkspaceCreateSerializer(data=request.data)
@@ -21,6 +32,14 @@ class WorkspaceCollectionView(WorkspaceAPIView):
             logo=data.get("logo", ""), timezone_name=data.get("timezone", "UTC"),
         )
         return Response(WorkspaceSerializer(workspace).data, status=status.HTTP_201_CREATED)
+
+
+class ArchivedWorkspaceListView(WorkspaceAPIView):
+    """Archived workspaces the caller may restore (see the selector)."""
+
+    def get(self, request):
+        workspaces = get_user_archived_workspaces(user=request.user, search=_search_param(request))
+        return self.paginate(workspaces, WorkspaceSerializer)
 
 
 class WorkspaceDetailView(WorkspaceAPIView):

@@ -10,7 +10,7 @@ from .membership_views import (
 from .role_views import WorkspaceRoleDetailView, WorkspaceRoleListView, WorkspaceRolePermissionsView
 from .workspace_views import (
     ActivateWorkspaceView, ArchiveWorkspaceView, RestoreWorkspaceView,
-    SuspendWorkspaceView, WorkspaceCollectionView, WorkspaceDetailView,
+    ArchivedWorkspaceListView, SuspendWorkspaceView, WorkspaceCollectionView, WorkspaceDetailView,
 )
 
 __all__ = [
@@ -20,5 +20,5 @@ __all__ = [
     "WorkspaceMemberListView", "WorkspaceRoleDetailView", "WorkspaceRoleListView",
     "WorkspaceRolePermissionsView", "ActivateWorkspaceView", "ArchiveWorkspaceView",
     "RestoreWorkspaceView", "SuspendWorkspaceView", "WorkspaceCollectionView",
-    "WorkspaceDetailView",
+    "WorkspaceDetailView", "ArchivedWorkspaceListView",
 ]

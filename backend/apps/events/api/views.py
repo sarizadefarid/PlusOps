@@ -16,6 +16,7 @@ from .serializers import (
     EventFilterSerializer,
     EventIngestSerializer,
     EventSerializer,
+    WorkspaceEventFilterSerializer,
 )
 
 
@@ -94,6 +95,31 @@ class ProjectEventListView(WorkspaceAPIView):
             view=self,
         )
         return paginator.get_paginated_response(EventSerializer(page, many=True).data)
+
+
+class WorkspaceEventListView(WorkspaceAPIView):
+    """Events across every active project of the workspace."""
+
+    permission_map: ClassVar[dict[str, str]] = {"get": "project.read"}
+
+    def get(self, request, workspace_id):
+        workspace = self.get_workspace(workspace_id)
+        self.authorize(workspace, "project.read")
+        serializer = WorkspaceEventFilterSerializer(data=request.query_params)
+        serializer.is_valid(raise_exception=True)
+        filters = dict(serializer.validated_data)
+        project_id = filters.pop("project_id", None)
+        if project_id is not None:
+            project = project_selectors.get_project(
+                workspace=workspace, project_id=project_id
+            )
+            if project is None:
+                raise NotFound("Project not found.")
+            filters["project"] = project
+        return self.paginate(
+            selectors.get_workspace_events(workspace=workspace, filters=filters),
+            EventSerializer,
+        )
 
 
 class ProjectEventDetailView(WorkspaceAPIView):

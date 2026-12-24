@@ -32,7 +32,8 @@ class IssueSerializer(serializers.ModelSerializer):
 
 
 class AssignmentSerializer(serializers.Serializer):
-    assigned_to = serializers.UUIDField(allow_null=True, required=True)
+    # accounts.User uses the project-wide BigAutoField primary key.
+    assigned_to = serializers.IntegerField(allow_null=True, required=True, min_value=1)
 
 
 class PrioritySerializer(serializers.Serializer):
@@ -43,7 +44,9 @@ class IssueFilterSerializer(serializers.Serializer):
     environment_id = serializers.UUIDField(required=False)
     status = serializers.ChoiceField(choices=Issue.Status.choices, required=False)
     priority = serializers.ChoiceField(choices=Issue.Priority.choices, required=False)
-    assigned_to_id = serializers.UUIDField(required=False)
+    # accounts.User uses the project-wide BigAutoField primary key.
+    assigned_to_id = serializers.IntegerField(required=False, min_value=1)
+    unassigned = serializers.BooleanField(required=False, default=False)
     first_seen = serializers.DateTimeField(required=False)
     last_seen = serializers.DateTimeField(required=False)
     search = serializers.CharField(required=False, max_length=200)
@@ -57,6 +60,10 @@ class IssueFilterSerializer(serializers.Serializer):
     )
 
     def validate(self, attrs):
+        if attrs.get("unassigned") and attrs.get("assigned_to_id") is not None:
+            raise serializers.ValidationError(
+                {"unassigned": "Cannot be combined with assigned_to_id."}
+            )
         start, end = attrs.get("first_seen"), attrs.get("last_seen")
         if start is not None and end is not None:
             if start > end:
@@ -68,6 +75,14 @@ class IssueFilterSerializer(serializers.Serializer):
                     {"date_range": "Issue queries cannot span more than 366 days."}
                 )
         return attrs
+
+
+class WorkspaceIssueFilterSerializer(IssueFilterSerializer):
+    """Filters for the workspace-wide issue list: every project filter plus an
+    optional project narrowing. The view resolves project_id inside the URL's
+    workspace, so a foreign project ID is a 404, never a data leak."""
+
+    project_id = serializers.UUIDField(required=False)
 
 
 class ActivitySerializer(serializers.ModelSerializer):

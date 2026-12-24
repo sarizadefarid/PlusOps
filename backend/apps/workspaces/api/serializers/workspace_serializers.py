@@ -19,3 +19,9 @@ class WorkspaceCreateSerializer(serializers.Serializer):
     website = serializers.URLField(required=False, allow_blank=True)
     logo = serializers.CharField(required=False, allow_blank=True, max_length=500)
     timezone = serializers.CharField(required=False, default="UTC", max_length=64)
+
+
+class WorkspaceListQuerySerializer(serializers.Serializer):
+    """``search``: case-insensitive partial match on name or slug; empty means none."""
+
+    search = serializers.CharField(required=False, allow_blank=True, max_length=150)
