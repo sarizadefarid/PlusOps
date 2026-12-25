@@ -13,6 +13,7 @@ from .views import (
     ResendInvitationView,
     SuspendWorkspaceView,
     TransferOwnershipView,
+    WorkspaceAccessView,
     WorkspaceAuditLogListView,
     WorkspaceCollectionView,
     WorkspaceDetailView,
@@ -36,6 +37,11 @@ urlpatterns = [
     ),
     path(
         "<uuid:workspace_id>/", WorkspaceDetailView.as_view(), name="workspace-detail"
+    ),
+    path(
+        "<uuid:workspace_id>/access/",
+        WorkspaceAccessView.as_view(),
+        name="workspace-access",
     ),
     path(
         "<uuid:workspace_id>/archive/",

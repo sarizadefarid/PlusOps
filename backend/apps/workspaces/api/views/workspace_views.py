@@ -1,12 +1,14 @@
 from rest_framework import status
 from rest_framework.response import Response
 
+from apps.workspaces.selectors.membership_selectors import get_effective_permissions
 from apps.workspaces.selectors.workspace_selectors import (
     get_user_archived_workspaces, get_user_workspaces,
 )
 from apps.workspaces.services import workspace_service
 from apps.workspaces.api.serializers import (
-    WorkspaceCreateSerializer, WorkspaceListQuerySerializer, WorkspaceSerializer,
+    MembershipSerializer, WorkspaceCreateSerializer, WorkspaceListQuerySerializer,
+    WorkspaceSerializer,
 )
 from .base import WorkspaceAPIView
 
@@ -93,3 +95,22 @@ class ActivateWorkspaceView(WorkspaceLifecycleView):
     action = "activate_workspace"
     allow_suspended = True
     permission_map = {"post": "workspace.suspend"}
+
+
+class WorkspaceAccessView(WorkspaceAPIView):
+    """The caller's own membership and effective permissions in a workspace.
+
+    Needs only an active membership (no permission), so every role can learn
+    what it may do; the UI uses it to show or hide controls. It grants
+    nothing: every other endpoint still checks its own permission.
+    """
+
+    def get(self, request, workspace_id):
+        workspace = self.get_workspace(workspace_id)
+        membership = self.authorize(workspace)
+        return Response(
+            {
+                "membership": MembershipSerializer(membership).data,
+                "permissions": get_effective_permissions(membership=membership),
+            }
+        )
