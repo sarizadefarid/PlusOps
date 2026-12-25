@@ -21,7 +21,7 @@ import {
   ShieldAlert,
   Zap,
 } from "lucide-react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/app/providers/auth-provider";
 import { useWorkspace, useWorkspaceAccess } from "@/app/providers/workspace-provider";
@@ -39,6 +39,8 @@ import {
   type RangeKey,
 } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { oneOf, uuidParam } from "@/lib/url-state";
+import { ApiError } from "@/services/api/errors";
 import type { AnalyticsInterval } from "@/types";
 
 const levelColors: Record<string, string> = {
@@ -66,13 +68,25 @@ function greeting(date: Date) {
   return hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
 }
 
+const RANGES = ["24h", "7d", "30d"] as const;
+
 function DashboardPage() {
   const { user } = useAuth();
   const w = useWorkspace().id;
   const { can, isLoading: accessLoading } = useWorkspaceAccess();
-  const [range, setRange] = useState<RangeKey>("24h");
-  const [projectId, setProjectId] = useState("");
-  const [environmentId, setEnvironmentId] = useState("");
+  // Filters live in the URL: shareable, kept on reload and on Back/Forward.
+  const [params, setParams] = useSearchParams();
+  const range = oneOf<RangeKey>(params.get("range"), RANGES, "24h");
+  const projectId = uuidParam(params.get("project"));
+  const environmentId = projectId ? uuidParam(params.get("environment")) : "";
+  const setFilters = (changes: Record<string, string>) => {
+    const next = new URLSearchParams(params);
+    for (const [key, value] of Object.entries(changes)) {
+      if (value) next.set(key, value);
+      else next.delete(key);
+    }
+    setParams(next, { replace: true });
+  };
   const [now, setNow] = useState(() => Date.now());
   const selectedProject = useProject(projectId || null).data;
   const bounds = useMemo(() => rangeBounds(range, now), [range, now]);
@@ -132,7 +146,11 @@ function DashboardPage() {
   const rangeLabel = rangeOptions.find((r) => r.value === range)?.label ?? range;
   const updatedAt = overview.dataUpdatedAt ? new Date(overview.dataUpdatedAt) : null;
   const refreshing =
-    overview.isFetching || series.isFetching || breakdown.isFetching || comparison.isFetching;
+    overview.isFetching ||
+    series.isFetching ||
+    breakdown.isFetching ||
+    comparison.isFetching ||
+    issueStats.isFetching;
 
   return (
     <div>
@@ -153,15 +171,12 @@ function DashboardPage() {
         <div className="flex flex-wrap gap-2">
           <ProjectPicker
             value={projectId}
-            onChange={(id) => {
-              setProjectId(id);
-              setEnvironmentId("");
-            }}
+            onChange={(id) => setFilters({ project: id, environment: "" })}
           />
           <select
             aria-label="Environment filter"
             value={environmentId}
-            onChange={(e) => setEnvironmentId(e.target.value)}
+            onChange={(e) => setFilters({ environment: e.target.value })}
             disabled={!selectedProject}
             title={selectedProject ? undefined : "Select a project to filter by environment"}
             className="control-select disabled:opacity-50"
@@ -176,7 +191,7 @@ function DashboardPage() {
           <select
             aria-label="Time range"
             value={range}
-            onChange={(e) => setRange(e.target.value as RangeKey)}
+            onChange={(e) => setFilters({ range: e.target.value === "24h" ? "" : e.target.value })}
             className="control-select"
           >
             {rangeOptions.map((option) => (
@@ -189,7 +204,12 @@ function DashboardPage() {
             variant="secondary"
             size="sm"
             className="h-[34px]"
-            onClick={() => setNow(Date.now())}
+            onClick={() => {
+              // New bounds refetch the ranged queries; the all-time issue lists
+              // have no bounds in their key, so refetch them explicitly.
+              setNow(Date.now());
+              void issueStats.refetch();
+            }}
             aria-label="Refresh"
           >
             <RefreshCw size={13} className={refreshing ? "animate-spin" : ""} />
@@ -198,7 +218,7 @@ function DashboardPage() {
       </div>
       {!allowed && !accessLoading ? (
         <div className="rounded-lg border border-border bg-surface">
-          <ErrorState error={{ status: 403 }} />
+          <ErrorState error={new ApiError("Your role can’t view workspace analytics.", 403)} />
         </div>
       ) : overview.isError ? (
         <div className="rounded-lg border border-border bg-surface">
@@ -251,13 +271,13 @@ function DashboardPage() {
                     <strong className="text-[25px] font-semibold tracking-tight">{item.value}</strong>
                   )}
                 </div>
-                <p className="mt-1 text-[11px] text-muted-foreground">
+                <p className="mt-1 text-xs text-muted-foreground">
                   {item.detail || `Last ${rangeLabel}`}
                 </p>
               </article>
             ))}
           </section>
-          <p className="mt-2 text-[10px] text-muted-foreground">
+          <p className="mt-2 text-[11px] text-muted-foreground">
             Issue counts use each issue’s first-seen time; unresolved and critical counts are issues first seen in the last {rangeLabel}.
           </p>
           <section className="mt-4 grid gap-4 xl:grid-cols-[minmax(0,1.65fr)_minmax(290px,1fr)]">
@@ -361,7 +381,7 @@ function DashboardPage() {
                         <div className="text-2xl font-semibold">
                           {formatNumber(overview.data?.events.total)}
                         </div>
-                        <div className="text-[10px] text-muted-foreground">total events</div>
+                        <div className="text-[11px] text-muted-foreground">total events</div>
                       </div>
                     </div>
                   </div>
@@ -425,7 +445,7 @@ function DashboardPage() {
                         />
                         <div className="min-w-0">
                           <div className="truncate text-xs font-medium">{issue.title}</div>
-                          <div className="mt-1 truncate text-[10px] text-muted-foreground">
+                          <div className="mt-1 truncate text-[11px] text-muted-foreground">
                             <ProjectName projectId={issue.project_id} /> · {issue.status} · {issue.priority}
                           </div>
                         </div>
@@ -433,7 +453,7 @@ function DashboardPage() {
                       <span className="hidden text-right text-xs text-muted-foreground md:block">
                         {formatNumber(issue.occurrence_count)} events
                       </span>
-                      <span className="text-right text-[10px] text-muted-foreground">
+                      <span className="text-right text-[11px] text-muted-foreground">
                         {timeAgo(issue.last_seen)}
                       </span>
                     </Link>
@@ -476,14 +496,14 @@ function DashboardPage() {
                           />
                           <div className="min-w-0">
                             <div className="truncate text-xs font-medium">{p.project_name}</div>
-                            <div className="mt-1 text-[10px] text-muted-foreground">
+                            <div className="mt-1 text-[11px] text-muted-foreground">
                               {formatNumber(p.events)} events · {formatNumber(p.unresolved_issues)} unresolved
                             </div>
                           </div>
                         </div>
                         <span
                           className={cn(
-                            "text-[10px]",
+                            "text-[11px]",
                             tone === "good" ? "text-emerald-300" : tone === "warn" ? "text-amber-300" : "text-rose-300",
                           )}
                         >
@@ -503,10 +523,10 @@ function DashboardPage() {
                 <p className="mt-1 text-xs text-muted-foreground">Issues your team closed most recently</p>
               </div>
               <Link
-                to="/events"
+                to="/issues?status=resolved"
                 className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
               >
-                Explore events <ArrowRight size={13} />
+                All resolved <ArrowRight size={13} />
               </Link>
             </div>
             {issueStats.isPending ? (
@@ -528,7 +548,7 @@ function DashboardPage() {
                     <span className="hidden text-xs text-muted-foreground md:block">
                       <ProjectName projectId={issue.project_id} />
                     </span>
-                    <span className="justify-self-end text-[10px] text-muted-foreground">
+                    <span className="justify-self-end text-[11px] text-muted-foreground">
                       {timeAgo(issue.resolved_at)}
                     </span>
                   </Link>
@@ -538,7 +558,7 @@ function DashboardPage() {
           </section>
         </>
       )}
-      <footer className="mt-7 flex items-center justify-between border-t border-border pt-4 text-[10px] text-muted-foreground">
+      <footer className="mt-7 flex items-center justify-between border-t border-border pt-4 text-[11px] text-muted-foreground">
         <span className="flex items-center gap-1.5">
           <Clock3 size={12} />
           Times shown in your browser’s time zone · buckets in UTC

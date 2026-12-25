@@ -17,7 +17,7 @@ export type Workspace = {
 
 export type MembershipStatus = 'active' | 'removed' | 'left' | 'suspended'
 export type Membership = {
-  id: string; user_id: number; email: string; role_id: string; role_name: string
+  id: string; workspace_id: string; user_id: number; email: string; role_id: string; role_name: string
   status: MembershipStatus; is_owner: boolean; joined_at: string; created_at: string
   removed_at: string | null; left_at: string | null; suspended_at: string | null
 }
@@ -58,7 +58,6 @@ export type ApiKeyCreated = { id: string; environment: string; key: string; crea
 export type EventLevel = 'fatal' | 'error' | 'warning' | 'info' | 'debug'
 export type EventCategory = 'technical' | 'custom'
 export type AppEvent = {
-  timestamp: any;
   id: string; project: string; environment: string; environment_name: EnvironmentName
   event_type: string; category: EventCategory; level: EventLevel | ''; message: string
   payload: unknown; context: unknown; occurred_at: string; received_at: string
@@ -69,8 +68,6 @@ export type EventCategoryStat = { category: EventCategory; count: number }
 export type IssueStatus = 'unresolved' | 'resolved' | 'ignored'
 export type IssuePriority = 'low' | 'normal' | 'high' | 'critical'
 export type Issue = {
-  level: any;
-  type: any;
   id: string; project: string; environment: string; fingerprint: string; fingerprint_version: number
   title: string; culprit: string; exception_type: string; status: IssueStatus; priority: IssuePriority
   first_seen: string; last_seen: string; occurrence_count: number; affected_user_count: number

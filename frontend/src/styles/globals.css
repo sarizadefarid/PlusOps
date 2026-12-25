@@ -26,13 +26,13 @@ button, a { -webkit-tap-highlight-color: transparent; }
 .ui-button[data-variant="secondary"]:not(:disabled):hover { border-color: color-mix(in srgb, var(--color-primary) 32%, var(--color-border)); }
 .ui-button:not(:disabled) svg { transition: transform 180ms cubic-bezier(.2,.75,.25,1); }
 .ui-button:not(:disabled):hover svg { transform: translateX(1px); }
-.form-input { display: block; width: 100%; min-height: 38px; border: 1px solid var(--color-border); border-radius: 6px; background: var(--color-background); padding: 8px 10px; color: var(--color-foreground); font-size: 12px; outline: none; }
+.form-input { display: block; width: 100%; min-height: 38px; border: 1px solid var(--color-border); border-radius: 6px; background: var(--color-background); padding: 8px 10px; color: var(--color-foreground); font-size: 13px; outline: none; }
 .form-input:focus { border-color: color-mix(in srgb, var(--color-primary) 55%, var(--color-border)); box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-primary) 16%, transparent); }
 .form-input::placeholder { color: var(--color-muted-foreground); }
-.control-select { height: 34px; border: 1px solid var(--color-border); border-radius: 6px; background: var(--color-surface); padding: 0 9px; color: var(--color-foreground); font-size: 11px; outline: none; }
+.control-select { height: 34px; border: 1px solid var(--color-border); border-radius: 6px; background: var(--color-surface); padding: 0 9px; color: var(--color-foreground); font-size: 12px; outline: none; }
 .control-select:focus-visible { box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-primary) 30%, transparent); }
-.data-table { width: 100%; border-collapse: collapse; text-align: left; font-size: 11px; white-space: nowrap; }
-.data-table th { height: 38px; border-bottom: 1px solid var(--color-border); background: #0d1014; padding: 0 14px; color: var(--color-muted-foreground); font-weight: 500; }
+.data-table { width: 100%; border-collapse: collapse; text-align: left; font-size: 12px; white-space: nowrap; }
+.data-table th { height: 38px; border-bottom: 1px solid var(--color-border); background: #0d1014; padding: 0 14px; color: var(--color-muted-foreground); font-weight: 500; font-size: 11px; letter-spacing: .01em; }
 .data-table th button { margin-left: 5px; vertical-align: middle; }
 .data-table td { height: 55px; border-bottom: 1px solid var(--color-border); padding: 7px 14px; color: var(--color-muted-foreground); }
 .data-table tbody tr:last-child td { border-bottom: 0; }
@@ -47,3 +47,7 @@ button, a { -webkit-tap-highlight-color: transparent; }
 @keyframes nav-indicator-arrive { from { opacity: .3; transform: scaleY(.2); } to { opacity: 1; transform: scaleY(1); } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; transition-duration: .01ms !important; } }
 @media (max-width: 640px) { .data-table th, .data-table td { padding-left: 10px; padding-right: 10px; } }
+/* Touch screens: iOS Safari zooms into fields under 16px on focus, so form controls are 16px there. */
+@media (max-width: 640px) and (pointer: coarse) { input:not([type="checkbox"]):not([type="radio"]), select, textarea, .form-input, .control-select { font-size: 16px; } }
+/* Keyboard focus on native selects inside filter chips (the chip shows the ring). */
+.filter-chip:focus-within { box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-primary) 30%, transparent); }

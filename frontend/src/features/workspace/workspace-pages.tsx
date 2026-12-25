@@ -95,7 +95,7 @@ function CreateWorkspaceForm({ onCreated }: { onCreated: (workspace: Workspace) 
         <textarea {...register("description")} rows={2} className="form-input mt-1.5" />
       </label>
       {banner && (
-        <p role="alert" className="text-[11px] text-red-300">
+        <p role="alert" className="text-xs text-red-300">
           {banner}
         </p>
       )}
@@ -137,20 +137,18 @@ function AcceptInvitationPage() {
             return;
           }
           try {
-            await accept.mutateAsync(value);
+            const membership = await accept.mutateAsync(value);
             setToken("");
-            // The membership response has no workspace id: reload the list and
-            // select the workspace that was not there before.
-            const before = new Set(
-              (queryClient.getQueryData<{ results: Workspace[] }>(qk.workspaces())?.results ?? []).map(
-                (w) => w.id,
-              ),
-            );
-            await queryClient.invalidateQueries({ queryKey: qk.workspaces() });
-            const after =
-              queryClient.getQueryData<{ results: Workspace[] }>(qk.workspaces())?.results ?? [];
-            const joined = after.find((w) => !before.has(w.id));
-            if (joined) select(joined.id);
+            // The membership names the joined workspace: select it, refresh the
+            // workspace lists, and greet the user by the workspace's name.
+            const joined = await queryClient
+              .fetchQuery({
+                queryKey: [...qk.workspaces(), "selected", membership.workspace_id],
+                queryFn: () => workspacesApi.get(membership.workspace_id),
+              })
+              .catch(() => null);
+            select(membership.workspace_id);
+            void queryClient.invalidateQueries({ queryKey: qk.workspaces() });
             toast.success(joined ? `You joined ${joined.name}.` : "Invitation accepted.");
             navigate("/dashboard");
           } catch (err) {
@@ -172,7 +170,7 @@ function AcceptInvitationPage() {
           />
         </label>
         {error && (
-          <p role="alert" className="text-[11px] text-red-300">
+          <p role="alert" className="text-xs text-red-300">
             {error}
           </p>
         )}

@@ -9,6 +9,7 @@ import {
   ErrorState,
   Pagination,
   TableSkeleton,
+  useOutOfRangePage,
 } from "@/components/ui/data-states";
 import { useToast } from "@/components/ui/toast";
 import { formatDateTime, titleCase } from "@/lib/format";
@@ -38,12 +39,17 @@ function RolesSettings() {
     for (const role of roles.data?.results ?? []) role.permissions.forEach((p) => all.add(p));
     return [...all].sort();
   }, [roles.data]);
-  const invalidate = () => queryClient.invalidateQueries({ queryKey: qk.roles(w) });
+  // Roles and the caller's own access (their role's permissions may have changed).
+  const invalidate = () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: qk.roles(w) }),
+      queryClient.invalidateQueries({ queryKey: qk.access(w) }),
+    ]);
 
   return (
     <div className="mt-5">
       <div className="flex items-center justify-between gap-3">
-        <p className="text-[11px] text-muted-foreground">Only the workspace owner can create and change custom roles.</p>
+        <p className="text-xs text-muted-foreground">Only the workspace owner can create and change custom roles.</p>
         <Button size="sm" disabled={!manage("role.create")} onClick={() => setEditing("new")}>
           <Plus size={14} />
           Create role
@@ -72,7 +78,7 @@ function RolesSettings() {
                   <tr key={role.id}>
                     <td className="text-foreground">
                       {role.name}
-                      <div className="mt-1 max-w-[280px] truncate text-[10px] text-muted-foreground">
+                      <div className="mt-1 max-w-[280px] truncate text-[11px] text-muted-foreground">
                         {role.description || "—"}
                       </div>
                     </td>
@@ -213,7 +219,7 @@ function RoleForm({
           <input value={description} maxLength={255} onChange={(e) => setDescription(e.target.value)} className="form-input mt-1.5" />
         </label>
         {error && (
-          <p role="alert" className="text-[11px] text-red-300">
+          <p role="alert" className="text-xs text-red-300">
             {error}
           </p>
         )}
@@ -286,7 +292,7 @@ function PermissionsDialog({
                     setSelected(next);
                   }}
                 />
-                <span className="font-mono text-[11px]">{codename}</span>
+                <span className="font-mono text-xs">{codename}</span>
               </label>
             ))}
           </fieldset>
@@ -330,6 +336,7 @@ function AuditLogSettings() {
     queryFn: () => workspacesApi.auditLogs(w, { page, page_size: PAGE_SIZE }),
     placeholderData: keepWithinScope(key, 3),
   });
+  useOutOfRangePage(logs.error, page, setPage);
   return (
     <div className="mt-5 overflow-hidden rounded-md border border-border">
       <div className="overflow-x-auto">
@@ -352,9 +359,9 @@ function AuditLogSettings() {
             <tbody>
               {logs.data.results.map((log) => (
                 <tr key={log.id}>
-                  <td className="font-mono text-[10px]">{formatDateTime(log.created_at)}</td>
+                  <td className="font-mono text-[11px]">{formatDateTime(log.created_at)}</td>
                   <td>{log.actor_email ?? "System"}</td>
-                  <td className="font-mono text-[11px] text-foreground">{log.action}</td>
+                  <td className="font-mono text-xs text-foreground">{log.action}</td>
                   <td>{log.target_type ? `${log.target_type} ${log.target_id.slice(0, 8)}` : "—"}</td>
                 </tr>
               ))}

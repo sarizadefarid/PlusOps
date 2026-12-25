@@ -17,11 +17,22 @@ type RequestOptions = Omit<RequestInit, "body"> & {
   auth?: boolean;
 };
 
-const SESSION_ENDED = "Your session has ended. Please sign in again.";
+export const SESSION_ENDED = "Your session has ended. Please sign in again.";
+/** A request that has not answered after this long fails instead of hanging forever. */
+const REQUEST_TIMEOUT_MS = 30_000;
+
+/** The caller's abort signal (if any) combined with the request timeout. */
+function withTimeout(signal: AbortSignal | null | undefined): AbortSignal | undefined {
+  if (typeof AbortSignal === "undefined" || typeof AbortSignal.timeout !== "function")
+    return signal ?? undefined;
+  const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+  if (!signal) return timeout;
+  return typeof AbortSignal.any === "function" ? AbortSignal.any([signal, timeout]) : signal;
+}
 
 async function send(
   path: string,
-  { body, auth: _auth, headers: initHeaders, ...init }: RequestOptions,
+  { body, auth: _auth, headers: initHeaders, signal, ...init }: RequestOptions,
   accessToken?: string,
 ): Promise<Response> {
   const headers = new Headers(initHeaders);
@@ -31,10 +42,14 @@ async function send(
   try {
     return await fetch(`${baseUrl}${path.startsWith("/") ? path : `/${path}`}`, {
       ...init,
+      signal: withTimeout(signal),
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch (error) {
+    if (error instanceof DOMException && error.name === "TimeoutError")
+      throw new ApiError("The PlusOps server took too long to respond. Please try again.", 0);
+    // Cancelled by the caller (e.g. React Query dropping a superseded request).
     if (error instanceof DOMException && error.name === "AbortError") throw error;
     throw new ApiError(
       "Unable to reach the PlusOps server. Check your connection and try again.",
@@ -44,9 +59,14 @@ async function send(
 }
 
 async function parse<T>(response: Response): Promise<T> {
-  if (response.status === 204) return undefined as T;
-  const payload: unknown = await response.json().catch(() => null);
-  if (!response.ok) throw ApiError.fromResponse(response.status, payload);
+  if (response.status === 204 || response.status === 205) return undefined as T;
+  const isJson = /\bjson\b/i.test(response.headers.get("content-type") ?? "");
+  const payload: unknown = isJson ? await response.json().catch(() => undefined) : undefined;
+  if (!response.ok) throw ApiError.fromResponse(response.status, payload ?? null);
+  // A successful answer that is not JSON (e.g. an HTML page from a misrouted
+  // proxy or SPA fallback) is not the API: never report it as success.
+  if (payload === undefined)
+    throw new ApiError("The server returned an unexpected response. Please try again.", 0);
   return payload as T;
 }
 
@@ -70,6 +90,9 @@ async function withRefreshLock(task: () => Promise<string>): Promise<string> {
 }
 
 async function performRefresh(allowRetry = true): Promise<string> {
+  // Another tab signed in as someone else: never refresh this tab's session
+  // with that user's token (the tab reloads as the new account instead).
+  if (tokenStore.checkAccountSwitch()) throw new ApiError(SESSION_ENDED, 401);
   const refresh = tokenStore.getRefresh();
   if (!refresh) {
     tokenStore.clear();

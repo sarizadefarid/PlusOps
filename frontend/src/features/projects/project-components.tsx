@@ -100,7 +100,7 @@ export function ProjectForm({
         <textarea {...register("description")} rows={2} className="form-input mt-1.5" />
       </label>
       {banner && (
-        <p role="alert" className="text-[11px] text-red-300">
+        <p role="alert" className="text-xs text-red-300">
           {banner}
         </p>
       )}
@@ -133,19 +133,23 @@ export function SecretKeysDialog({
   onClose: () => void;
 }) {
   const [copied, setCopied] = useState<string | null>(null);
+  const [copyFailed, setCopyFailed] = useState(false);
   return (
+    // Not dismissible: a stray click or Escape would lose a key that can never
+    // be shown again. Only the explicit button below closes it.
     <Modal
       title={title}
       description="Copy these keys now. For security they are shown only once and cannot be retrieved later."
       onClose={onClose}
+      dismissible={false}
       wide
     >
       <div className="mt-4 space-y-3">
         {keys.map(({ label, key }) => (
           <div key={label}>
-            <div className="text-[11px] font-medium capitalize text-muted-foreground">{label}</div>
+            <div className="text-xs font-medium capitalize text-muted-foreground">{label}</div>
             <div className="mt-1 flex gap-2">
-              <code className="flex-1 break-all rounded-md border border-border bg-background px-3 py-2.5 text-xs text-foreground">
+              <code className="flex-1 select-all break-all rounded-md border border-border bg-background px-3 py-2.5 text-xs text-foreground">
                 {key}
               </code>
               <Button
@@ -154,11 +158,15 @@ export function SecretKeysDialog({
                 aria-label={`Copy ${label} key`}
                 onClick={async () => {
                   try {
+                    // navigator.clipboard is missing outside secure contexts (plain HTTP).
+                    if (!navigator.clipboard) throw new Error("Clipboard unavailable");
                     await navigator.clipboard.writeText(key);
+                    setCopyFailed(false);
                     setCopied(label);
                     window.setTimeout(() => setCopied(null), 1800);
                   } catch {
                     setCopied(null);
+                    setCopyFailed(true);
                   }
                 }}
               >
@@ -168,7 +176,12 @@ export function SecretKeysDialog({
           </div>
         ))}
       </div>
-      <p className="mt-4 text-[11px] text-amber-200">
+      {copyFailed && (
+        <p role="alert" className="mt-3 text-xs text-rose-300">
+          Couldn’t copy automatically. Select the key above and copy it manually.
+        </p>
+      )}
+      <p className="mt-4 text-xs text-amber-200">
         Send events with the header <code className="font-mono">X-API-Key</code> to{" "}
         <code className="font-mono">POST /api/v1/ingest/events/</code>.
       </p>
@@ -249,7 +262,7 @@ export function EnvironmentKeys({ project }: { project: Project }) {
         ))}
       </div>
       {!editable && (
-        <p className="mt-2 text-[11px] text-muted-foreground">
+        <p className="mt-2 text-xs text-muted-foreground">
           {project.status !== "active"
             ? "Restore the project to manage its keys."
             : "Managing keys requires the “Update workspace” permission."}

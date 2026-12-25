@@ -11,7 +11,7 @@ import { useAuth } from "@/app/providers/auth-provider";
 import { workspacesApi } from "@/services/api/workspaces";
 import { qk } from "@/services/api/query-keys";
 import { ApiError } from "@/services/api/errors";
-import type { Membership, Role, Workspace } from "@/types";
+import type { Membership, Workspace } from "@/types";
 
 /**
  * The workspace the UI is scoped to. The choice is remembered per user in
@@ -24,7 +24,6 @@ import type { Membership, Role, Workspace } from "@/types";
  * (see WorkspaceSwitcher), and archived ones come from GET /v1/workspaces/archived/.
  */
 
-const LIST_PAGE_SIZE = 100; // backend max_page_size, for the members and roles lookups
 const FIRST_PAGE_SIZE = 20;
 const storageKey = (userId: number) => `plusops.workspace.${userId}`;
 
@@ -38,16 +37,18 @@ function readStored(userId: number | undefined): string | null {
 }
 
 export type WorkspaceAccess = {
-  /** The signed-in user's membership, when the members list is readable. */
+  /** The signed-in user's membership in the active workspace. */
   membership: Membership | null;
-  role: Role | null;
-  /**
-   * False when the role's permissions could not be read (the role lacks
-   * `role.read`): `can()` then allows the action and the backend decides.
-   */
+  /** Effective permission codenames (owners hold all), from GET …/access/. */
+  permissions: string[];
+  /** False until the permissions have loaded (or when they could not be read). */
   known: boolean;
   isLoading: boolean;
-  /** UX hint only. The backend remains the authority for every action. */
+  /**
+   * UX hint only. The backend remains the authority for every action.
+   * Fails closed: while permissions are unknown, every permission is denied,
+   * so controls never show as available to a role that lacks them.
+   */
   can: (permission: string) => boolean;
 };
 
@@ -99,15 +100,16 @@ function WorkspaceProvider({ children }: { children: ReactNode }) {
     [user],
   );
 
+  const { isPending: firstPending, error: firstError, refetch: refetchFirst } = first;
   const value = useMemo<WorkspaceContextValue>(
     () => ({
       workspace,
-      isLoading: first.isPending || resolving,
-      error: first.error ? (first.error as ApiError) : null,
+      isLoading: firstPending || resolving,
+      error: firstError ? (firstError as ApiError) : null,
       select,
-      refetch: () => void first.refetch(),
+      refetch: () => void refetchFirst(),
     }),
-    [workspace, first, resolving, select],
+    [workspace, firstPending, firstError, refetchFirst, resolving, select],
   );
   return (
     <WorkspaceContext.Provider value={value}>{children}</WorkspaceContext.Provider>
@@ -129,33 +131,20 @@ function useWorkspace(): Workspace {
 
 /** The current user's membership and permissions in the active workspace. */
 function useWorkspaceAccess(): WorkspaceAccess {
-  const { user } = useAuth();
   const workspace = useWorkspace();
   const w = workspace.id;
-  const members = useQuery({
-    queryKey: [...qk.members(w), { page_size: LIST_PAGE_SIZE }],
-    queryFn: () => workspacesApi.members(w, { page_size: LIST_PAGE_SIZE }),
-    staleTime: 60_000,
-  });
-  const roles = useQuery({
-    queryKey: [...qk.roles(w), { page_size: LIST_PAGE_SIZE }],
-    queryFn: () => workspacesApi.roles(w, { page_size: LIST_PAGE_SIZE }),
+  const access = useQuery({
+    queryKey: qk.access(w),
+    queryFn: () => workspacesApi.access(w),
     staleTime: 60_000,
   });
   return useMemo(() => {
-    const membership =
-      members.data?.results.find((m) => m.user_id === user?.id) ?? null;
-    const role = membership
-      ? (roles.data?.results.find((r) => r.id === membership.role_id) ?? null)
-      : null;
-    const isOwner = membership?.is_owner ?? false;
-    const known = isOwner || role !== null;
+    const membership = access.data?.membership ?? null;
+    const granted = new Set(access.data?.permissions ?? []);
+    const known = access.isSuccess;
     const suspended = workspace.status === "suspended";
-    const loading = members.isPending || roles.isPending;
     const can = (permission: string) => {
-      // Controls stay disabled until permissions are known, so they never
-      // flash enabled for a role that lacks them.
-      if (loading) return false;
+      if (!known) return false;
       // Mirrors require_membership(): suspended workspaces refuse writes.
       if (
         suspended &&
@@ -163,18 +152,16 @@ function useWorkspaceAccess(): WorkspaceAccess {
         permission !== "workspace.suspend"
       )
         return false;
-      if (isOwner) return true;
-      if (role) return role.permissions.includes(permission);
-      return true;
+      return granted.has(permission);
     };
     return {
       membership,
-      role,
+      permissions: [...granted],
       known,
-      isLoading: loading,
+      isLoading: access.isPending,
       can,
     };
-  }, [members.data, members.isPending, roles.data, roles.isPending, user, workspace.status]);
+  }, [access.data, access.isSuccess, access.isPending, workspace.status]);
 }
 
 export { WorkspaceProvider, useWorkspace, useWorkspaceAccess, useWorkspaces };

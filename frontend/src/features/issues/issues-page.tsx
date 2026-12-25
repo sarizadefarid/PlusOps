@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/app/providers/auth-provider";
@@ -15,9 +15,11 @@ import {
   SearchInput,
   Status,
   TableSkeleton,
+  useOutOfRangePage,
 } from "@/components/ui/data-states";
 import { useToast } from "@/components/ui/toast";
-import { formatNumber, rangeBounds, timeAgo, type RangeKey } from "@/lib/format";
+import { formatNumber, timeAgo } from "@/lib/format";
+import { oneOf, parsePeriod, usePeriodBounds } from "@/lib/url-state";
 import { describeError } from "@/services/api/errors";
 import { issuesApi, type IssueAction, type WorkspaceIssueFilters } from "@/services/api/issues";
 import { keepWithinScope, qk } from "@/services/api/query-keys";
@@ -25,7 +27,7 @@ import { workspacesApi } from "@/services/api/workspaces";
 import type { Issue, IssuePriority, IssueStatus } from "@/types";
 
 const PAGE_SIZE = 20;
-const MEMBERS_PAGE_SIZE = 100; // same cache entry as useWorkspaceAccess
+const MEMBERS_PAGE_SIZE = 100; // backend max_page_size; shared with the issue detail page
 const statusOptions = [
   { value: "all", label: "All" },
   { value: "unresolved", label: "Unresolved" },
@@ -51,6 +53,9 @@ const periodOptions = [
   { value: "7d", label: "Last 7 days" },
   { value: "30d", label: "Last 30 days" },
 ];
+const STATUSES = statusOptions.map((o) => o.value);
+const PRIORITIES = priorityOptions.map((o) => o.value);
+const ORDERINGS = sortOptions.map((o) => o.value);
 
 /**
  * Issues across the whole workspace (GET /workspaces/{w}/issues/). The project
@@ -66,17 +71,14 @@ function IssuesPage() {
   const [params, setParams] = useSearchParams();
   const projectId = params.get("project") ?? "";
   const page = Math.max(1, Number(params.get("page")) || 1);
-  const status = params.get("status") ?? "unresolved";
-  const priority = params.get("priority") ?? "";
+  const status = oneOf(params.get("status"), STATUSES, "unresolved");
+  const priority = oneOf(params.get("priority"), PRIORITIES, "");
   const environmentId = params.get("environment") ?? "";
   const assignee = params.get("assignee") ?? "";
   const search = params.get("q") ?? "";
-  const ordering = params.get("sort") ?? "-last_seen";
-  const period = (params.get("period") ?? "") as RangeKey | "";
-  // Captured when the period changes so the query key stays stable.
-  const [since, setSince] = useState(() =>
-    period ? rangeBounds(period, Date.now()).start : undefined,
-  );
+  const ordering = oneOf(params.get("sort"), ORDERINGS, "-last_seen");
+  const period = parsePeriod(params.get("period"));
+  const since = usePeriodBounds(period)?.start;
 
   const setParam = (key: string, value: string) => {
     const next = new URLSearchParams(params);
@@ -84,7 +86,6 @@ function IssuesPage() {
     else next.delete(key);
     if (key !== "page") next.delete("page");
     if (key === "project") next.delete("environment");
-    if (key === "period") setSince(value ? rangeBounds(value as RangeKey, Date.now()).start : undefined);
     setParams(next, { replace: key === "q" });
   };
 
@@ -118,6 +119,7 @@ function IssuesPage() {
     queryFn: () => issuesApi.listWorkspace(w, filters),
     placeholderData: keepWithinScope(listKey, 3),
   });
+  useOutOfRangePage(list.error, page, (p) => setParam("page", String(p)));
   // Environment names for the rows: every listed project's environments.
   const envNames = useMemo(() => {
     const map = new Map<string, string>();
@@ -184,7 +186,7 @@ function IssuesPage() {
         />
         <Filter label="First seen" value={period} options={periodOptions} onChange={(v) => setParam("period", v)} />
         <Filter label="Sort" value={ordering} options={sortOptions} onChange={(v) => setParam("sort", v)} />
-        <span className="ml-auto text-[11px] text-muted-foreground">
+        <span className="ml-auto text-xs text-muted-foreground">
           {list.isSuccess ? `${formatNumber(list.data.count)} issues` : ""}
         </span>
       </div>
@@ -236,7 +238,7 @@ function IssuesPage() {
                       >
                         {issue.title}
                       </Link>
-                      <div className="mt-1 max-w-[420px] truncate text-[10px] text-muted-foreground">
+                      <div className="mt-1 max-w-[420px] truncate text-[11px] text-muted-foreground">
                         {[issue.exception_type, issue.culprit].filter(Boolean).join(" · ") || "—"}
                       </div>
                     </td>
@@ -272,7 +274,7 @@ function IssuesPage() {
                             action: issue.status === "unresolved" ? "resolve" : issue.status === "resolved" ? "reopen" : "unignore",
                           })
                         }
-                        className="text-[11px] text-muted-foreground hover:text-primary disabled:opacity-40"
+                        className="text-xs text-muted-foreground hover:text-primary disabled:opacity-40"
                       >
                         {issue.status === "unresolved" ? "Resolve" : issue.status === "resolved" ? "Reopen" : "Unignore"}
                       </button>

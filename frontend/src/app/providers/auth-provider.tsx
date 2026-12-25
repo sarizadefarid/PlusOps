@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -17,6 +18,8 @@ import {
   type RegistrationResult,
 } from "@/services/api/auth";
 import { tokenStore } from "@/services/api/token-store";
+import { SESSION_ENDED } from "@/services/api/client";
+import { normalizeApiError, type ApiError } from "@/services/api/errors";
 
 type AuthContextValue = {
   user: User | null;
@@ -31,6 +34,20 @@ type AuthContextValue = {
   getCurrentUser: () => Promise<User>;
   refreshSession: () => Promise<void>;
   updateProfile: (input: ProfileUpdate) => Promise<User>;
+  /**
+   * The stored session could not be restored because the server was
+   * unreachable or failing (not because it was rejected). The refresh token is
+   * kept; `retryRestore` tries again.
+   */
+  restoreError: ApiError | null;
+  retryRestore: () => void;
+  /**
+   * Changes the password, then ends the local session: the backend revokes
+   * every session of the user, so they sign in again with the new password.
+   */
+  changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
+  /** Set when the session ended on its own (expired/revoked), not by signing out. */
+  sessionEndedNotice: string | null;
 };
 const AuthContext = createContext<AuthContextValue | null>(null);
 
@@ -39,19 +56,34 @@ function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   // Only a stored refresh token can be restored; otherwise we know immediately.
   const [isLoading, setIsLoading] = useState(() => tokenStore.getRefresh() !== null);
+  const [restoreError, setRestoreError] = useState<ApiError | null>(null);
+  const [restoreAttempt, setRestoreAttempt] = useState(0);
+  const [sessionEndedNotice, setSessionEndedNotice] = useState<string | null>(null);
+  // True while signOut() runs, so its own clear() is not reported as an expiry.
+  const signingOut = useRef(false);
 
   // Restore the session after a reload: /me/ triggers a refresh (the access
-  // token lives in memory only). Any failure leaves the user signed out.
+  // token lives in memory only). A rejected session (401) leaves the user
+  // signed out; an unreachable or failing server keeps the refresh token and
+  // offers a retry instead of pretending the user signed out.
   useEffect(() => {
-    if (!tokenStore.getRefresh()) return;
+    if (!tokenStore.getRefresh()) {
+      setIsLoading(false);
+      return;
+    }
     let cancelled = false;
+    setIsLoading(true);
+    setRestoreError(null);
     authApi
       .getCurrentUser()
       .then((current) => {
         if (!cancelled) setUser(current);
       })
-      .catch(() => {
-        if (!cancelled) setUser(null);
+      .catch((error: unknown) => {
+        if (cancelled) return;
+        const apiError = normalizeApiError(error);
+        setUser(null);
+        if (apiError.status !== 401 && tokenStore.getRefresh()) setRestoreError(apiError);
       })
       .finally(() => {
         if (!cancelled) setIsLoading(false);
@@ -59,13 +91,16 @@ function AuthProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [restoreAttempt]);
+
+  const retryRestore = useCallback(() => setRestoreAttempt((n) => n + 1), []);
 
   // Session ended outside the provider (refresh failed, other tab signed out):
   // drop the user, which sends protected routes to /login, and cached data.
   useEffect(
     () =>
       tokenStore.onClear(() => {
+        if (!signingOut.current) setSessionEndedNotice(SESSION_ENDED);
         setUser(null);
         queryClient.clear();
       }),
@@ -74,15 +109,39 @@ function AuthProvider({ children }: { children: ReactNode }) {
 
   const signIn = useCallback(async (input: Credentials) => {
     const next = await authApi.login(input);
+    setSessionEndedNotice(null);
+    setRestoreError(null);
     setUser(next);
     return next;
   }, []);
 
   const signOut = useCallback(async () => {
-    await authApi.logout();
+    signingOut.current = true;
+    try {
+      await authApi.logout();
+    } finally {
+      signingOut.current = false;
+    }
+    setSessionEndedNotice(null);
     setUser(null);
     queryClient.clear();
   }, [queryClient]);
+
+  const changePassword = useCallback(
+    async (currentPassword: string, newPassword: string) => {
+      await authApi.changePassword(currentPassword, newPassword);
+      signingOut.current = true;
+      try {
+        tokenStore.clear();
+      } finally {
+        signingOut.current = false;
+      }
+      setSessionEndedNotice("Your password was changed. Sign in with your new password.");
+      setUser(null);
+      queryClient.clear();
+    },
+    [queryClient],
+  );
 
   const getCurrentUser = useCallback(async () => {
     const next = await authApi.getCurrentUser();
@@ -107,8 +166,23 @@ function AuthProvider({ children }: { children: ReactNode }) {
       getCurrentUser,
       refreshSession: authApi.refreshSession,
       updateProfile,
+      restoreError,
+      retryRestore,
+      changePassword,
+      sessionEndedNotice,
     }),
-    [user, isLoading, signIn, signOut, getCurrentUser, updateProfile],
+    [
+      user,
+      isLoading,
+      signIn,
+      signOut,
+      getCurrentUser,
+      updateProfile,
+      restoreError,
+      retryRestore,
+      changePassword,
+      sessionEndedNotice,
+    ],
   );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronDown, Lock, RefreshCw, Search, TriangleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { normalizeApiError } from "@/services/api/errors";
@@ -120,7 +120,7 @@ function Pagination({
 }) {
   const pages = Math.max(1, Math.ceil(count / pageSize));
   return (
-    <div className="flex items-center justify-between border-t border-border px-4 py-3 text-[11px] text-muted-foreground">
+    <div className="flex items-center justify-between border-t border-border px-4 py-3 text-xs text-muted-foreground">
       <span>
         Page {Math.min(page, pages)} of {pages}
         {busy && <span className="ml-2">· Updating…</span>}
@@ -163,14 +163,15 @@ function Filter({
   disabled?: boolean;
 }) {
   return (
-    <label className="flex h-9 items-center gap-1 rounded-md border border-border bg-surface px-2.5 text-[11px] text-muted-foreground">
+    <label className="filter-chip flex h-9 items-center gap-1 rounded-md border border-border bg-surface px-2.5 text-xs text-muted-foreground">
       {label}
       <select
         aria-label={label}
         value={value}
         disabled={disabled}
         onChange={(e) => onChange(e.target.value)}
-        className="max-w-[180px] bg-transparent text-foreground outline-none"
+        // The native arrow is hidden: the chevron icon below is the only indicator.
+        className="max-w-[180px] cursor-pointer appearance-none bg-transparent pr-0.5 text-foreground outline-none disabled:cursor-not-allowed"
       >
         {options.map((option) => (
           <option key={option.value} value={option.value}>
@@ -178,9 +179,24 @@ function Filter({
           </option>
         ))}
       </select>
-      <ChevronDown size={12} />
+      <ChevronDown size={12} aria-hidden="true" />
     </label>
   );
+}
+
+/**
+ * DRF answers 404 "Invalid page." for a page past the end, e.g. after deleting
+ * the last row of the last page or from an old link. Step back to a page that
+ * exists instead of leaving the list stuck on the error (where the pagination
+ * controls are hidden). Far-out pages jump straight to the first page.
+ */
+function useOutOfRangePage(error: unknown, page: number, goTo: (page: number) => void) {
+  const latestGoTo = useRef(goTo);
+  latestGoTo.current = goTo;
+  const status = error ? normalizeApiError(error).status : null;
+  useEffect(() => {
+    if (status === 404 && page > 1) latestGoTo.current(page > 20 ? 1 : page - 1);
+  }, [status, page]);
 }
 
 function useDebouncedValue<T>(value: T, delay = 350): T {
@@ -250,7 +266,7 @@ function Status({ value, label }: { value: string; label?: string }) {
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[10px]",
+        "inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px]",
         toneClasses[statusTone[value] ?? "warn"],
       )}
     >
@@ -264,7 +280,7 @@ function Level({ value }: { value: string }) {
   return (
     <span
       className={cn(
-        "text-[10px] font-medium uppercase",
+        "text-[11px] font-medium uppercase",
         value === "error" || value === "fatal" || value === "critical" || value === "high"
           ? "text-rose-300"
           : value === "warning" || value === "normal"
@@ -282,7 +298,7 @@ function StatCard({ label, value, hint }: { label: string; value: ReactNode; hin
     <div className="rounded-lg border border-border bg-surface p-4">
       <div className="text-xs text-muted-foreground">{label}</div>
       <div className="mt-3 text-xl font-semibold">{value}</div>
-      {hint && <div className="mt-1 text-[11px] text-muted-foreground">{hint}</div>}
+      {hint && <div className="mt-1 text-xs text-muted-foreground">{hint}</div>}
     </div>
   );
 }
@@ -292,7 +308,7 @@ function JsonBlock({ value }: { value: unknown }) {
   const text =
     value === null || value === undefined ? "—" : JSON.stringify(value, null, 2);
   return (
-    <pre className="max-h-80 overflow-auto rounded-md border border-border bg-background p-3 font-mono text-[11px] leading-5 text-muted-foreground">
+    <pre className="max-h-80 overflow-auto rounded-md border border-border bg-background p-3 font-mono text-xs leading-5 text-muted-foreground">
       {text}
     </pre>
   );
@@ -300,7 +316,12 @@ function JsonBlock({ value }: { value: unknown }) {
 
 function FieldError({ messages }: { messages?: string[] }) {
   if (!messages?.length) return null;
-  return <p className="mt-1 text-[11px] text-red-300">{messages.join(" ")}</p>;
+  // role="alert": announced when it appears, since it sits apart from the input.
+  return (
+    <p role="alert" className="mt-1 text-xs text-red-300">
+      {messages.join(" ")}
+    </p>
+  );
 }
 
 export {
@@ -318,5 +339,6 @@ export {
   Status,
   TableSkeleton,
   useDebouncedValue,
+  useOutOfRangePage,
 };
 export type { Option };

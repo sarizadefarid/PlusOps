@@ -7,6 +7,7 @@ export const qk = {
   workspaces: () => ["workspaces"] as const,
   ws: (w: string) => ["ws", w] as const,
   workspace: (w: string) => ["ws", w, "detail"] as const,
+  access: (w: string) => ["ws", w, "access"] as const,
   members: (w: string) => ["ws", w, "members"] as const,
   invitations: (w: string) => ["ws", w, "invitations"] as const,
   roles: (w: string) => ["ws", w, "roles"] as const,

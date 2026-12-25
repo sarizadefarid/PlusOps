@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Check, EyeOff, RotateCcw } from "lucide-react";
 import { useWorkspace, useWorkspaceAccess } from "@/app/providers/workspace-provider";
@@ -12,6 +12,7 @@ import {
   Skeleton,
   StatCard,
   Status,
+  useOutOfRangePage,
 } from "@/components/ui/data-states";
 import { useToast } from "@/components/ui/toast";
 import { formatDateTime, formatNumber, timeAgo, titleCase } from "@/lib/format";
@@ -31,6 +32,7 @@ function IssueDetailPage() {
   const w = useWorkspace().id;
   const { can } = useWorkspaceAccess();
   const navigate = useNavigate();
+  const location = useLocation();
   const queryClient = useQueryClient();
   const toast = useToast();
   const [eventsPage, setEventsPage] = useState(1);
@@ -53,6 +55,7 @@ function IssueDetailPage() {
     enabled: issue.isSuccess,
     placeholderData: keepWithinScope(eventsKey, 5),
   });
+  useOutOfRangePage(events.error, eventsPage, setEventsPage);
   const activityKey = [...qk.issues(w), projectId, "activity", issueId, activityPage];
   const activity = useQuery({
     queryKey: activityKey,
@@ -60,9 +63,11 @@ function IssueDetailPage() {
     enabled: issue.isSuccess,
     placeholderData: keepWithinScope(activityKey, 5),
   });
+  useOutOfRangePage(activity.error, activityPage, setActivityPage);
   const members = useQuery({
     queryKey: [...qk.members(w), { page_size: 100 }],
     queryFn: () => workspacesApi.members(w, { page_size: 100 }),
+    enabled: can("member.read"),
     staleTime: 60_000,
   });
   const emails = useMemo(
@@ -101,7 +106,12 @@ function IssueDetailPage() {
 
   const back = (
     <button
-      onClick={() => navigate(`/issues?project=${projectId}`)}
+      type="button"
+      // Back to the list the user came from (with its filters); a direct link
+      // has no history entry in the app, so it opens this project's issues.
+      onClick={() =>
+        location.key !== "default" ? navigate(-1) : navigate(`/issues?project=${projectId}`)
+      }
       className="mb-5 flex items-center gap-2 text-xs text-muted-foreground hover:text-foreground"
     >
       <ArrowLeft size={14} />
@@ -145,10 +155,10 @@ function IssueDetailPage() {
           <p className="mt-1 text-xs text-muted-foreground">
             {[data.exception_type, project.data?.name, environment?.name].filter(Boolean).join(" · ")}
           </p>
-          {data.culprit && <p className="mt-1 font-mono text-[11px] text-muted-foreground">{data.culprit}</p>}
+          {data.culprit && <p className="mt-1 font-mono text-xs text-muted-foreground">{data.culprit}</p>}
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <label className="flex h-8 items-center gap-1 rounded-md border border-border bg-surface px-2.5 text-[11px] text-muted-foreground">
+          <label className="flex h-8 items-center gap-1 rounded-md border border-border bg-surface px-2.5 text-xs text-muted-foreground">
             Priority
             <select
               aria-label="Priority"
@@ -191,7 +201,7 @@ function IssueDetailPage() {
         </div>
       </div>
       {!canManage && (
-        <p className="mt-2 text-[11px] text-muted-foreground">
+        <p className="mt-2 text-xs text-muted-foreground">
           Your role can view this issue but not change it.
         </p>
       )}
@@ -251,9 +261,9 @@ function IssueDetailPage() {
             ) : (
               <>
                 {latest.message && <p className="break-words text-xs text-rose-300">{latest.message}</p>}
-                <div className="text-[11px] font-medium text-muted-foreground">Payload</div>
+                <div className="text-xs font-medium text-muted-foreground">Payload</div>
                 <JsonBlock value={latest.payload} />
-                <div className="text-[11px] font-medium text-muted-foreground">Context</div>
+                <div className="text-xs font-medium text-muted-foreground">Context</div>
                 <JsonBlock value={latest.context} />
               </>
             )}
@@ -285,7 +295,7 @@ function IssueDetailPage() {
                           </span>
                         )}
                       </div>
-                      <div className="mt-0.5 text-[10px] text-muted-foreground">
+                      <div className="mt-0.5 text-[11px] text-muted-foreground">
                         {item.actor_email ?? "System"} · {formatDateTime(item.created_at)}
                       </div>
                     </div>
@@ -325,7 +335,20 @@ function IssueDetailPage() {
                       onClick={() => setSelectedEvent(event)}
                       className={cn("cursor-pointer", latest?.id === event.id && "bg-surface-hover/60")}
                     >
-                      <td className="font-mono text-[10px]">{formatDateTime(event.received_at)}</td>
+                      <td className="font-mono text-[11px]">
+                        {/* The row is clickable with a mouse; this button makes it keyboard-reachable. */}
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSelectedEvent(event);
+                          }}
+                          className="rounded text-left hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          aria-label={`Open event received ${formatDateTime(event.received_at)}`}
+                        >
+                          {formatDateTime(event.received_at)}
+                        </button>
+                      </td>
                       <td><Level value={event.level} /></td>
                       <td className="max-w-[420px] truncate text-foreground">{event.message || event.event_type}</td>
                       <td className="capitalize">{event.environment_name}</td>

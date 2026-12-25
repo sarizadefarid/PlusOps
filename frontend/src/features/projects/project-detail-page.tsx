@@ -24,6 +24,7 @@ function ProjectDetailPage() {
   const toast = useToast();
   const [editing, setEditing] = useState(false);
   const [pending, setPending] = useState<"archive" | "delete" | null>(null);
+  const [restoring, setRestoring] = useState(false);
   const [now] = useState(() => Date.now());
   const bounds = useMemo(() => rangeBounds("24h", now), [now]);
 
@@ -42,9 +43,11 @@ function ProjectDetailPage() {
     enabled: project.data?.status === "active",
   });
 
+  // Archiving, deleting or restoring a project changes which events, issues and
+  // alert rules the workspace-wide lists include, not only the project lists.
   const invalidate = () => {
-    void queryClient.invalidateQueries({ queryKey: qk.projects(w) });
-    void queryClient.invalidateQueries({ queryKey: qk.analytics(w) });
+    for (const key of [qk.projects(w), qk.analytics(w), qk.events(w), qk.issues(w), qk.alertRules(w)])
+      void queryClient.invalidateQueries({ queryKey: key });
   };
   const canManage = can("workspace.update");
 
@@ -100,19 +103,22 @@ function ProjectDetailPage() {
             <Button
               variant="secondary"
               size="sm"
-              disabled={!canManage}
+              disabled={!canManage || restoring}
               onClick={async () => {
+                setRestoring(true);
                 try {
                   await projectsApi.restore(w, p.id);
                   toast.success(`${p.name} restored.`);
                   invalidate();
                 } catch (error) {
                   toast.error(describeError(error));
+                } finally {
+                  setRestoring(false);
                 }
               }}
             >
               <ArchiveRestore size={14} />
-              Restore
+              {restoring ? "Restoring…" : "Restore"}
             </Button>
           ) : (
             <Button variant="secondary" size="sm" disabled={!canManage} onClick={() => setPending("archive")}>
@@ -127,7 +133,7 @@ function ProjectDetailPage() {
         </div>
       </div>
       {!canManage && (
-        <p className="mt-2 text-[11px] text-muted-foreground">
+        <p className="mt-2 text-xs text-muted-foreground">
           Editing, archiving and key management require the “Update workspace” permission.
         </p>
       )}

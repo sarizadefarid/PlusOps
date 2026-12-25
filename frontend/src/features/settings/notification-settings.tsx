@@ -13,6 +13,7 @@ import {
   Pagination,
   Status,
   TableSkeleton,
+  useOutOfRangePage,
 } from "@/components/ui/data-states";
 import { useToast } from "@/components/ui/toast";
 import { formatDate } from "@/lib/format";
@@ -30,6 +31,7 @@ function NotificationSettings() {
   const queryClient = useQueryClient();
   const toast = useToast();
   const [page, setPage] = useState(1);
+  const [reactivating, setReactivating] = useState<string | null>(null);
   const [editing, setEditing] = useState<NotificationChannel | "new" | null>(null);
   const [deactivating, setDeactivating] = useState<NotificationChannel | null>(null);
   const key = [...qk.channels(w), { page }];
@@ -38,6 +40,7 @@ function NotificationSettings() {
     queryFn: () => alertsApi.channels(w, { page, page_size: PAGE_SIZE }),
     placeholderData: keepWithinScope(key, 3),
   });
+  useOutOfRangePage(channels.error, page, setPage);
   const invalidate = () => queryClient.invalidateQueries({ queryKey: qk.channels(w) });
   const canManage = can("notification_channel.manage");
 
@@ -113,14 +116,17 @@ function NotificationSettings() {
                           <button
                             aria-label={`Reactivate ${channel.name}`}
                             title="Reactivate"
-                            disabled={!canManage}
+                            disabled={!canManage || reactivating === channel.id}
                             onClick={async () => {
+                              setReactivating(channel.id);
                               try {
                                 await alertsApi.updateChannel(w, channel.id, { active: true });
                                 toast.success(`${channel.name} reactivated.`);
-                                void invalidate();
+                                await invalidate();
                               } catch (error) {
                                 toast.error(describeError(error));
+                              } finally {
+                                setReactivating(null);
                               }
                             }}
                             className="text-muted-foreground hover:text-foreground disabled:opacity-40"
@@ -235,7 +241,7 @@ function ChannelForm({
         <label className="block text-xs font-medium">
           Name
           <input value={name} maxLength={120} onChange={(e) => setName(e.target.value)} className="form-input mt-1.5" autoFocus />
-          {errors.name && <p className="mt-1 text-[11px] text-red-300">{errors.name}</p>}
+          {errors.name && <p className="mt-1 text-xs text-red-300">{errors.name}</p>}
         </label>
         <label className="block text-xs font-medium">
           Type
@@ -248,13 +254,13 @@ function ChannelForm({
             <option value="email">Email</option>
             <option value="webhook">Webhook</option>
           </select>
-          {errors.channel_type && <p className="mt-1 text-[11px] text-red-300">{errors.channel_type}</p>}
+          {errors.channel_type && <p className="mt-1 text-xs text-red-300">{errors.channel_type}</p>}
         </label>
         {type === "email" ? (
           <label className="block text-xs font-medium">
             Email address
             <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} className="form-input mt-1.5" />
-            {errors.email && <p className="mt-1 text-[11px] text-red-300">{errors.email}</p>}
+            {errors.email && <p className="mt-1 text-xs text-red-300">{errors.email}</p>}
           </label>
         ) : (
           <label className="block text-xs font-medium">
@@ -267,18 +273,18 @@ function ChannelForm({
               autoComplete="off"
               className="form-input mt-1.5"
             />
-            {errors.webhook_url && <p className="mt-1 text-[11px] text-red-300">{errors.webhook_url}</p>}
+            {errors.webhook_url && <p className="mt-1 text-xs text-red-300">{errors.webhook_url}</p>}
           </label>
         )}
         {errors.form && (
-          <p role="alert" className="text-[11px] text-red-300">
+          <p role="alert" className="text-xs text-red-300">
             {errors.form}
           </p>
         )}
         {Object.entries(errors)
           .filter(([k]) => !["name", "email", "webhook_url", "channel_type", "form"].includes(k))
           .map(([k, v]) => (
-            <p key={k} role="alert" className="text-[11px] text-red-300">
+            <p key={k} role="alert" className="text-xs text-red-300">
               {k.replace(/_/g, " ")}: {v}
             </p>
           ))}

@@ -66,16 +66,16 @@ function WorkspaceSwitcherList({
       </label>
       <div className="mt-1 max-h-64 overflow-y-auto">
         {active.isPending ? (
-          <div className="px-2 py-2 text-[11px] text-muted-foreground">Loading…</div>
+          <div className="px-2 py-2 text-xs text-muted-foreground">Loading…</div>
         ) : active.isError ? (
-          <div className="px-2 py-2 text-[11px] text-rose-300">
+          <div className="px-2 py-2 text-xs text-rose-300">
             Couldn’t load workspaces.{" "}
             <button className="underline" onClick={() => void active.refetch()}>
               Retry
             </button>
           </div>
         ) : !rows.length ? (
-          <div className="px-2 py-2 text-[11px] text-muted-foreground">
+          <div className="px-2 py-2 text-xs text-muted-foreground">
             {search ? "No workspaces match." : "No workspaces yet."}
           </div>
         ) : (
@@ -83,7 +83,7 @@ function WorkspaceSwitcherList({
             <button key={item.id} role="menuitem" onClick={() => onSelect(item.id)} className={itemClass}>
               <span className="truncate">{item.name}</span>
               {item.status === "suspended" && (
-                <span className="shrink-0 rounded bg-amber-400/10 px-1 text-[9px] text-amber-200">suspended</span>
+                <span className="shrink-0 rounded bg-amber-400/10 px-1 text-[10px] text-amber-200">suspended</span>
               )}
               {item.id === currentId && <Check size={13} className="ml-auto shrink-0 text-primary" />}
             </button>
@@ -94,7 +94,7 @@ function WorkspaceSwitcherList({
             role="menuitem"
             disabled={active.isFetchingNextPage}
             onClick={() => void active.fetchNextPage()}
-            className="w-full rounded px-2 py-2 text-left text-[11px] text-primary hover:bg-surface-hover disabled:opacity-60"
+            className="w-full rounded px-2 py-2 text-left text-xs text-primary hover:bg-surface-hover disabled:opacity-60"
           >
             {active.isFetchingNextPage ? "Loading…" : `Load more (${rows.length} of ${total})`}
           </button>
@@ -102,7 +102,7 @@ function WorkspaceSwitcherList({
       </div>
       {archivedRows.length > 0 && (
         <div className="mt-1 border-t border-border pt-1">
-          <div className="px-2 py-1 text-[10px] uppercase tracking-[.12em] text-muted-foreground">
+          <div className="px-2 py-1 text-[11px] uppercase tracking-[.12em] text-muted-foreground">
             Archived
           </div>
           <div className="max-h-40 overflow-y-auto">
@@ -115,7 +115,7 @@ function WorkspaceSwitcherList({
                 className={itemClass}
               >
                 <span className="truncate">{item.name}</span>
-                <span className="ml-auto shrink-0 text-[10px] text-primary">
+                <span className="ml-auto shrink-0 text-[11px] text-primary">
                   {restoring === item.id ? "Restoring…" : "Restore"}
                 </span>
               </button>
@@ -125,7 +125,7 @@ function WorkspaceSwitcherList({
                 role="menuitem"
                 disabled={archived.isFetchingNextPage}
                 onClick={() => void archived.fetchNextPage()}
-                className="w-full rounded px-2 py-2 text-left text-[11px] text-primary hover:bg-surface-hover disabled:opacity-60"
+                className="w-full rounded px-2 py-2 text-left text-xs text-primary hover:bg-surface-hover disabled:opacity-60"
               >
                 {archived.isFetchingNextPage
                   ? "Loading…"

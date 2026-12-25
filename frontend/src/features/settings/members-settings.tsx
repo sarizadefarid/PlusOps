@@ -11,6 +11,7 @@ import {
   Pagination,
   Status,
   TableSkeleton,
+  useOutOfRangePage,
 } from "@/components/ui/data-states";
 import { useToast } from "@/components/ui/toast";
 import { formatDate, formatDateTime } from "@/lib/format";
@@ -58,8 +59,14 @@ function MembersTable() {
     queryFn: () => workspacesApi.members(w, { page, page_size: PAGE_SIZE }),
     placeholderData: keepWithinScope(key, 3),
   });
+  useOutOfRangePage(members.error, page, setPage);
   const roles = useAssignableRoles();
-  const invalidate = () => queryClient.invalidateQueries({ queryKey: qk.members(w) });
+  // Members and the caller's own access (a role change or transfer can change it).
+  const invalidate = () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: qk.members(w) }),
+      queryClient.invalidateQueries({ queryKey: qk.access(w) }),
+    ]);
   const changeRole = useMutation({
     mutationFn: ({ member, roleId }: { member: Membership; roleId: string }) =>
       workspacesApi.changeMemberRole(w, member.id, roleId),
@@ -101,7 +108,7 @@ function MembersTable() {
                     <tr key={member.id}>
                       <td className="text-foreground">
                         {member.email}
-                        {isSelf && <span className="ml-1.5 text-[10px] text-muted-foreground">(you)</span>}
+                        {isSelf && <span className="ml-1.5 text-[11px] text-muted-foreground">(you)</span>}
                       </td>
                       <td>
                         {member.is_owner ? (
@@ -168,7 +175,7 @@ function MembersTable() {
         )}
       </div>
       {can("member.change_role") && roles.isError && (
-        <p className="mt-2 text-[11px] text-muted-foreground">
+        <p className="mt-2 text-xs text-muted-foreground">
           Changing roles needs the “Read roles” permission to list the available roles.
         </p>
       )}
@@ -218,6 +225,7 @@ function InvitationsPanel() {
     queryFn: () => workspacesApi.invitations(w, { page, page_size: PAGE_SIZE }),
     placeholderData: keepWithinScope(key, 3),
   });
+  useOutOfRangePage(invitations.error, page, setPage);
   const roles = useAssignableRoles();
   const invalidate = () => queryClient.invalidateQueries({ queryKey: qk.invitations(w) });
   const resend = useMutation({
@@ -297,7 +305,7 @@ function InvitationsPanel() {
                       <td title={invitation.delivery_error || undefined}>
                         <Status value={invitation.delivery_status} />
                         {invitation.delivery_status === "failed" && invitation.delivery_error && (
-                          <div className="mt-1 max-w-[180px] truncate text-[10px] text-rose-300">{invitation.delivery_error}</div>
+                          <div className="mt-1 max-w-[180px] truncate text-[11px] text-rose-300">{invitation.delivery_error}</div>
                         )}
                       </td>
                       <td>{formatDateTime(invitation.expires_at)}</td>
@@ -378,7 +386,7 @@ function InviteForm({
   const selectedRole = roleId || defaultRole?.id || "";
   if (rolesError)
     return (
-      <p className="mt-2 text-[11px] text-muted-foreground">
+      <p className="mt-2 text-xs text-muted-foreground">
         Inviting needs the “Read roles” permission to choose a role.
       </p>
     );
@@ -434,7 +442,7 @@ function InviteForm({
         Invite
       </Button>
       {error && (
-        <p role="alert" className="w-full text-[11px] text-red-300">
+        <p role="alert" className="w-full text-xs text-red-300">
           {error}
         </p>
       )}

@@ -14,6 +14,7 @@ import {
   SearchInput,
   Status,
   TableSkeleton,
+  useOutOfRangePage,
 } from "@/components/ui/data-states";
 import { useToast } from "@/components/ui/toast";
 import { formatDate, formatNumber } from "@/lib/format";
@@ -76,6 +77,7 @@ function ProjectsPage() {
           }),
     placeholderData: keepWithinScope(listKey, 3),
   });
+  useOutOfRangePage(list.error, page, (p) => setParam("page", String(p)));
   const bounds = useMemo(() => rangeBounds("24h", now), [now]);
   const stats = useQuery({
     queryKey: [...qk.analytics(w), "projects", bounds],
@@ -91,9 +93,11 @@ function ProjectsPage() {
   const rows: Project[] = list.data?.results ?? [];
   const total = list.data?.count ?? 0;
 
+  // Archiving, deleting or restoring a project changes which events, issues and
+  // alert rules the workspace-wide lists include, not only the project lists.
   const invalidate = () => {
-    void queryClient.invalidateQueries({ queryKey: qk.projects(w) });
-    void queryClient.invalidateQueries({ queryKey: qk.analytics(w) });
+    for (const key of [qk.projects(w), qk.analytics(w), qk.events(w), qk.issues(w), qk.alertRules(w)])
+      void queryClient.invalidateQueries({ queryKey: key });
   };
   const create = useMutation({
     mutationFn: (input: Parameters<typeof projectsApi.create>[1]) => projectsApi.create(w, input),
@@ -128,12 +132,12 @@ function ProjectsPage() {
           ]}
           onChange={(v) => setParam("show", v)}
         />
-        <span className="ml-auto text-[11px] text-muted-foreground">
+        <span className="ml-auto text-xs text-muted-foreground">
           {list.isSuccess ? `${formatNumber(total)} ${show === "deleted" ? "deleted " : ""}projects` : ""}
         </span>
       </div>
       {show === "deleted" && (
-        <p className="mt-2 text-[11px] text-muted-foreground">
+        <p className="mt-2 text-xs text-muted-foreground">
           Deleted projects keep their events and issues. Restoring one makes it active again; it counts toward the workspace project limit.
         </p>
       )}
@@ -198,7 +202,7 @@ function ProjectsPage() {
                             {p.name}
                           </Link>
                         )}
-                        <div className="mt-1 max-w-[260px] truncate text-[10px] text-muted-foreground">
+                        <div className="mt-1 max-w-[260px] truncate text-[11px] text-muted-foreground">
                           {p.description || p.website_url || "—"}
                         </div>
                       </td>
@@ -219,7 +223,7 @@ function ProjectsPage() {
                               aria-label={`Restore deleted ${p.name}`}
                               title="Restore"
                               disabled={!canManage}
-                              className="inline-flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground disabled:opacity-40"
+                              className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground disabled:opacity-40"
                               onClick={() => setPending({ kind: "restore-deleted", project: p })}
                             >
                               <ArchiveRestore size={14} />

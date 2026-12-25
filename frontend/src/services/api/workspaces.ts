@@ -18,6 +18,8 @@ export type WorkspaceInput = {
   website?: string;
   timezone?: string;
 };
+/** GET /workspaces/{id}/access/: owners hold every permission. */
+export type WorkspaceAccessInfo = { membership: Membership; permissions: string[] };
 export type PageParams = { page?: number; page_size?: number };
 /** `search`: case-insensitive partial match on name or slug (server-side). */
 export type WorkspaceListParams = PageParams & { search?: string };
@@ -32,6 +34,8 @@ export const workspacesApi = {
   create: (input: WorkspaceInput) =>
     apiRequest<Workspace>(e.list, { method: "POST", body: input }),
   get: (w: string) => apiRequest<Workspace>(e.detail(w)),
+  /** The caller's own membership and effective permissions (any active member). */
+  access: (w: string) => apiRequest<WorkspaceAccessInfo>(e.access(w)),
   update: (w: string, input: Partial<WorkspaceInput>) =>
     apiRequest<Workspace>(e.detail(w), { method: "PATCH", body: input }),
   /** Soft delete (owner/`workspace.archive`). */

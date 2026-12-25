@@ -96,6 +96,18 @@ export const authApi = {
     );
   },
 
+  /**
+   * Changes the password. The backend then revokes every session of the user
+   * (refresh tokens blacklisted, access tokens invalid), so the caller must
+   * sign in again (AuthProvider.changePassword clears the local session).
+   */
+  async changePassword(currentPassword: string, newPassword: string): Promise<void> {
+    await apiRequest<{ message: string }>(endpoints.auth.changePassword, {
+      method: "POST",
+      body: { current_password: currentPassword, new_password: newPassword },
+    });
+  },
+
   /** Rotates the token pair. Throws (and clears the session) if the refresh token is invalid. */
   async refreshSession(): Promise<void> {
     await refreshAccessToken();

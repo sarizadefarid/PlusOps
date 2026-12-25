@@ -17,10 +17,12 @@ import {
   Skeleton,
   Status,
   TableSkeleton,
+  useOutOfRangePage,
 } from "@/components/ui/data-states";
 import { useToast } from "@/components/ui/toast";
 import { formatDateTime, formatNumber, timeAgo } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { oneOf, uuidParam } from "@/lib/url-state";
 import { alertsApi } from "@/services/api/alerts";
 import { describeError } from "@/services/api/errors";
 import { keepWithinScope, qk } from "@/services/api/query-keys";
@@ -28,6 +30,8 @@ import type { AlertRule, AlertRuleStatus } from "@/types";
 import { AlertRuleForm, THRESHOLD_TYPES, ruleTypeLabels } from "./alert-rule-form";
 
 const PAGE_SIZE = 20;
+const RULE_STATUSES = ["", "active", "paused", "disabled"] as const;
+const INSTANCE_STATUSES = ["", "firing", "resolved"] as const;
 
 function AlertsPage() {
   const [params, setParams] = useSearchParams();
@@ -54,15 +58,30 @@ function AlertsPage() {
           ) : undefined
         }
       />
-      <div className="mt-5 flex gap-1 border-b border-border" role="tablist">
+      <div
+        className="mt-5 flex gap-1 border-b border-border"
+        role="tablist"
+        aria-label="Alerts"
+        onKeyDown={(e) => {
+          // Arrow keys move between the two tabs (WAI-ARIA tabs pattern).
+          if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+          e.preventDefault();
+          const next = tab === "rules" ? "instances" : "rules";
+          setTab(next);
+          document.getElementById(`alerts-tab-${next}`)?.focus();
+        }}
+      >
         {[
           ["rules", "Rules"],
           ["instances", "Triggered alerts"],
         ].map(([value, label]) => (
           <button
             key={value}
+            id={`alerts-tab-${value}`}
             role="tab"
             aria-selected={tab === value}
+            aria-controls="alerts-panel"
+            tabIndex={tab === value ? 0 : -1}
             onClick={() => setTab(value)}
             className={cn(
               "-mb-px border-b-2 px-3 py-2 text-xs",
@@ -75,11 +94,13 @@ function AlertsPage() {
           </button>
         ))}
       </div>
-      {tab === "rules" ? (
-        <RulesTab creating={creating} onCloseCreate={() => setCreating(false)} />
-      ) : (
-        <InstancesTab />
-      )}
+      <div id="alerts-panel" role="tabpanel" aria-labelledby={`alerts-tab-${tab}`}>
+        {tab === "rules" ? (
+          <RulesTab creating={creating} onCloseCreate={() => setCreating(false)} />
+        ) : (
+          <InstancesTab />
+        )}
+      </div>
     </div>
   );
 }
@@ -92,7 +113,7 @@ function RulesTab({ creating, onCloseCreate }: { creating: boolean; onCloseCreat
   const queryClient = useQueryClient();
   const toast = useToast();
   const [params, setParams] = useSearchParams();
-  const status = (params.get("status") ?? "") as AlertRuleStatus | "";
+  const status = oneOf<AlertRuleStatus | "">(params.get("status"), RULE_STATUSES, "");
   const page = Math.max(1, Number(params.get("page")) || 1);
   const [editing, setEditing] = useState<AlertRule | null>(null);
   const [disabling, setDisabling] = useState<AlertRule | null>(null);
@@ -103,6 +124,7 @@ function RulesTab({ creating, onCloseCreate }: { creating: boolean; onCloseCreat
     queryFn: () => alertsApi.rules(w, { page, status: status || undefined }),
     placeholderData: keepWithinScope(listKey, 3),
   });
+  useOutOfRangePage(rules.error, page, (p) => setParam("page", String(p)));
   const channelsAllowed = can("notification_channel.manage");
   const channels = useQuery({
     queryKey: [...qk.channels(w), { page_size: 100 }],
@@ -113,7 +135,12 @@ function RulesTab({ creating, onCloseCreate }: { creating: boolean; onCloseCreat
     () => new Map((channels.data?.results ?? []).map((c) => [c.id, c.name])),
     [channels.data],
   );
-  const invalidate = () => queryClient.invalidateQueries({ queryKey: qk.alertRules(w) });
+  // Pausing or disabling a rule can resolve its firing alerts: refresh both lists.
+  const invalidate = () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: qk.alertRules(w) }),
+      queryClient.invalidateQueries({ queryKey: qk.alertInstances(w) }),
+    ]);
   const action = useMutation({
     mutationFn: ({ kind, rule }: RuleAction) => alertsApi.ruleAction(w, rule.id, kind),
     onSuccess: (rule) => {
@@ -145,7 +172,7 @@ function RulesTab({ creating, onCloseCreate }: { creating: boolean; onCloseCreat
           ]}
           onChange={(v) => setParam("status", v)}
         />
-        <span className="ml-auto text-[11px] text-muted-foreground">
+        <span className="ml-auto text-xs text-muted-foreground">
           {rules.isSuccess ? `${formatNumber(rules.data.count)} rules` : ""}
         </span>
       </div>
@@ -181,7 +208,7 @@ function RulesTab({ creating, onCloseCreate }: { creating: boolean; onCloseCreat
                     <tr key={rule.id}>
                       <td className="font-medium text-foreground">
                         {rule.name}
-                        <div className="mt-1 max-w-[260px] truncate text-[10px] font-normal text-muted-foreground">
+                        <div className="mt-1 max-w-[260px] truncate text-[11px] font-normal text-muted-foreground">
                           {ruleTypeLabels[rule.rule_type]}
                         </div>
                       </td>
@@ -196,7 +223,7 @@ function RulesTab({ creating, onCloseCreate }: { creating: boolean; onCloseCreat
                         {!rule.channel_ids.length
                           ? "None"
                           : channelsAllowed
-                            ? rule.channel_ids.map((id) => channelNames.get(id) ?? "Inactive channel").join(", ")
+                            ? rule.channel_ids.map((id) => channelNames.get(id) ?? (channels.data?.next ? "Channel" : "Inactive channel")).join(", ")
                             : `${rule.channel_ids.length} channel${rule.channel_ids.length > 1 ? "s" : ""}`}
                       </td>
                       <td>
@@ -323,8 +350,8 @@ function describeCondition(rule: AlertRule): string {
 function InstancesTab() {
   const w = useWorkspace().id;
   const [params, setParams] = useSearchParams();
-  const status = params.get("status") ?? "";
-  const ruleId = params.get("rule") ?? "";
+  const status = oneOf(params.get("status"), INSTANCE_STATUSES, "");
+  const ruleId = uuidParam(params.get("rule"));
   const page = Math.max(1, Number(params.get("page")) || 1);
   const [openId, setOpenId] = useState<string | null>(null);
   const listKey = [...qk.alertInstances(w), { page, status, ruleId }];
@@ -333,11 +360,12 @@ function InstancesTab() {
     queryFn: () =>
       alertsApi.instances(w, {
         page,
-        status: (status || undefined) as "firing" | "resolved" | undefined,
+        status: status || undefined,
         rule_id: ruleId || undefined,
       }),
     placeholderData: keepWithinScope(listKey, 3),
   });
+  useOutOfRangePage(instances.error, page, (p) => setParam("page", String(p)));
   const rules = useQuery({
     queryKey: [...qk.alertRules(w), { page: 1, status: "" }],
     queryFn: () => alertsApi.rules(w, { page: 1 }),
@@ -372,7 +400,7 @@ function InstancesTab() {
           ]}
           onChange={(v) => setParam("rule", v)}
         />
-        <span className="ml-auto text-[11px] text-muted-foreground">
+        <span className="ml-auto text-xs text-muted-foreground">
           {instances.isSuccess ? `${formatNumber(instances.data.count)} alerts` : ""}
         </span>
       </div>
@@ -404,7 +432,7 @@ function InstancesTab() {
                   <tr key={instance.id} className="cursor-pointer" onClick={() => setOpenId(instance.id)}>
                     <td className="font-medium text-foreground">
                       <button className="text-left hover:text-primary">{instance.rule_name}</button>
-                      <div className="mt-1 text-[10px] font-normal text-muted-foreground">
+                      <div className="mt-1 text-[11px] font-normal text-muted-foreground">
                         {ruleTypeLabels[instance.rule_type] ?? instance.rule_type}
                       </div>
                     </td>
@@ -451,6 +479,7 @@ function InstanceDetail({ instanceId, onClose }: { instanceId: string; onClose: 
     queryFn: () => alertsApi.deliveries(w, instanceId, page),
     placeholderData: keepWithinScope(deliveriesKey, 5),
   });
+  useOutOfRangePage(deliveries.error, page, setPage);
   return (
     <Modal title="Triggered alert" onClose={onClose} wide>
       {instance.isPending ? (
@@ -474,7 +503,7 @@ function InstanceDetail({ instanceId, onClose }: { instanceId: string; onClose: 
             <dt className="text-muted-foreground">Trigger value</dt>
             <dd>{instance.data.trigger_value === null ? "—" : Number(instance.data.trigger_value)}</dd>
           </dl>
-          <div className="text-[11px] font-medium text-muted-foreground">Context</div>
+          <div className="text-xs font-medium text-muted-foreground">Context</div>
           <JsonBlock value={instance.data.context} />
         </div>
       )}
@@ -504,7 +533,7 @@ function InstanceDetail({ instanceId, onClose }: { instanceId: string; onClose: 
                     <tr key={d.id}>
                       <td>
                         {d.channel_name}
-                        <span className="ml-1 text-[10px]">({d.channel_type})</span>
+                        <span className="ml-1 text-[11px]">({d.channel_type})</span>
                       </td>
                       <td>
                         <Status value={d.status} />

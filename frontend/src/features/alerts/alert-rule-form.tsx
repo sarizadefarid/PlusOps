@@ -164,10 +164,11 @@ export function AlertRuleForm({
         </label>
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
-        <label className="block text-xs font-medium">
-          Project
+        {/* A div, not a label: the picker holds its own buttons and search field. */}
+        <div className="block text-xs font-medium">
+          <span id="alert-rule-project-label">Project</span>
           <input type="hidden" {...register("project_id")} />
-          <div className="mt-1.5">
+          <div className="mt-1.5" role="group" aria-labelledby="alert-rule-project-label">
             <ProjectPicker
               label=""
               value={projectId ?? ""}
@@ -178,7 +179,7 @@ export function AlertRuleForm({
             />
           </div>
           <FieldError messages={err("project_id")} />
-        </label>
+        </div>
         <label className="block text-xs font-medium">
           Environment
           <select {...register("environment_id")} disabled={!project} className="form-input mt-1.5 disabled:opacity-50">
@@ -230,11 +231,11 @@ export function AlertRuleForm({
       <fieldset className="text-xs">
         <legend className="font-medium">Notify channels</legend>
         {!channelsAvailable ? (
-          <p className="mt-1.5 text-[11px] text-muted-foreground">
+          <p className="mt-1.5 text-xs text-muted-foreground">
             Your role can’t view notification channels{initial ? "; the rule keeps its current channels." : "."}
           </p>
         ) : !channelChoices.length ? (
-          <p className="mt-1.5 text-[11px] text-muted-foreground">
+          <p className="mt-1.5 text-xs text-muted-foreground">
             No active channels. Add one in Settings → Notifications.
           </p>
         ) : (
@@ -243,13 +244,13 @@ export function AlertRuleForm({
               <label key={channel.id} className="flex items-center gap-2">
                 <input type="checkbox" value={channel.id} {...register("channel_ids")} />
                 {channel.name}
-                <span className="text-[10px] text-muted-foreground">{channel.channel_type}</span>
+                <span className="text-[11px] text-muted-foreground">{channel.channel_type}</span>
               </label>
             ))}
           </div>
         )}
         {channelsAvailable && droppedInactive && (
-          <p className="mt-1.5 text-[11px] text-amber-200">
+          <p className="mt-1.5 text-xs text-amber-200">
             This rule uses a deactivated channel; it will be removed when you save.
           </p>
         )}
@@ -260,7 +261,7 @@ export function AlertRuleForm({
         <textarea {...register("description")} rows={2} className="form-input mt-1.5" />
       </label>
       {banner && (
-        <p role="alert" className="text-[11px] text-red-300">
+        <p role="alert" className="text-xs text-red-300">
           {banner}
         </p>
       )}

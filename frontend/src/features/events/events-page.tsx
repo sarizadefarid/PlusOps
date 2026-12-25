@@ -16,8 +16,10 @@ import {
   SearchInput,
   Skeleton,
   TableSkeleton,
+  useOutOfRangePage,
 } from "@/components/ui/data-states";
-import { formatDateTime, formatNumber, rangeBounds, type RangeKey } from "@/lib/format";
+import { formatDateTime, formatNumber } from "@/lib/format";
+import { oneOf, parsePeriod, usePeriodBounds } from "@/lib/url-state";
 import { eventsApi, type EventFilters, type WorkspaceEventFilters } from "@/services/api/events";
 import { keepWithinScope, qk } from "@/services/api/query-keys";
 import type { EventCategory, EventLevel } from "@/types";
@@ -48,6 +50,9 @@ const sortOptions = [
   { value: "-occurred_at", label: "Newest occurred" },
   { value: "occurred_at", label: "Oldest occurred" },
 ];
+const LEVELS = ["", "fatal", "error", "warning", "info", "debug"] as const satisfies readonly ("" | EventLevel)[];
+const CATEGORIES = ["", "technical", "custom"] as const satisfies readonly ("" | EventCategory)[];
+const ORDERINGS = sortOptions.map((o) => o.value) as NonNullable<EventFilters["ordering"]>[];
 
 /**
  * Events across the whole workspace (GET /workspaces/{w}/events/). The project
@@ -61,14 +66,13 @@ function EventsPage() {
   const project = useProject(projectId || null);
   const options = useProjectOptions();
   const page = Math.max(1, Number(params.get("page")) || 1);
-  const level = params.get("level") ?? "";
-  const category = params.get("category") ?? "";
+  const level = oneOf(params.get("level"), LEVELS, "");
+  const category = oneOf(params.get("category"), CATEGORIES, "");
   const environmentId = params.get("environment") ?? "";
   const search = params.get("q") ?? "";
-  const period = (params.get("period") ?? "") as RangeKey | "";
-  const ordering = (params.get("sort") ?? "-received_at") as NonNullable<EventFilters["ordering"]>;
-  // The range is fixed when the period is chosen so the query key stays stable.
-  const [bounds, setBounds] = useState(() => (period ? rangeBounds(period, Date.now()) : null));
+  const period = parsePeriod(params.get("period"));
+  const ordering = oneOf(params.get("sort"), ORDERINGS, "-received_at");
+  const bounds = usePeriodBounds(period);
   const [openEvent, setOpenEvent] = useState<{ projectId: string; eventId: string } | null>(null);
 
   const setParam = (key: string, value: string) => {
@@ -77,7 +81,6 @@ function EventsPage() {
     else next.delete(key);
     if (key !== "page") next.delete("page");
     if (key === "project") next.delete("environment");
-    if (key === "period") setBounds(value ? rangeBounds(value as RangeKey, Date.now()) : null);
     setParams(next, { replace: key === "q" });
   };
 
@@ -100,6 +103,7 @@ function EventsPage() {
     queryFn: () => eventsApi.listWorkspace(w, filters),
     placeholderData: keepWithinScope(listKey, 3),
   });
+  useOutOfRangePage(list.error, page, (p) => setParam("page", String(p)));
   const stats = useQuery({
     queryKey: [...qk.events(w), projectId, "stats"],
     queryFn: () => eventsApi.stats(w, projectId),
@@ -129,12 +133,12 @@ function EventsPage() {
         />
         <Filter label="Received" value={period} options={periodOptions} onChange={(v) => setParam("period", v)} />
         <Filter label="Sort" value={ordering} options={sortOptions} onChange={(v) => setParam("sort", v)} />
-        <span className="ml-auto text-[11px] text-muted-foreground">
+        <span className="ml-auto text-xs text-muted-foreground">
           {list.isSuccess ? `${formatNumber(list.data.count)} events` : ""}
         </span>
       </div>
       {stats.isSuccess && stats.data.length > 0 && (
-        <div className="mt-3 flex flex-wrap gap-2 text-[11px] text-muted-foreground">
+        <div className="mt-3 flex flex-wrap gap-2 text-xs text-muted-foreground">
           <span>All time:</span>
           {stats.data.map((row) => (
             <span key={row.category} className="rounded border border-border bg-surface px-1.5 py-0.5 capitalize">
@@ -185,7 +189,7 @@ function EventsPage() {
                     onClick={() => setOpenEvent({ projectId: event.project, eventId: event.id })}
                     className="cursor-pointer"
                   >
-                    <td className="font-mono text-[10px]">{formatDateTime(event.received_at)}</td>
+                    <td className="font-mono text-[11px]">{formatDateTime(event.received_at)}</td>
                     {!projectId && (
                       <td className="max-w-[160px] truncate">
                         <ProjectName projectId={event.project} />
@@ -272,14 +276,14 @@ function EventDetail({
             ).map(([label, value]) => (
               <div key={label} className="contents">
                 <dt className="text-muted-foreground">{label}</dt>
-                <dd className="break-all font-mono text-[11px]">{value}</dd>
+                <dd className="break-all font-mono text-xs">{value}</dd>
               </div>
             ))}
           </dl>
           {event.data.message && <p className="break-words text-foreground">{event.data.message}</p>}
-          <div className="text-[11px] font-medium text-muted-foreground">Payload</div>
+          <div className="text-xs font-medium text-muted-foreground">Payload</div>
           <JsonBlock value={event.data.payload} />
-          <div className="text-[11px] font-medium text-muted-foreground">Context</div>
+          <div className="text-xs font-medium text-muted-foreground">Context</div>
           <JsonBlock value={event.data.context} />
         </div>
       )}

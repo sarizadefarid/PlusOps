@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
@@ -42,6 +42,15 @@ const sections = [
 function SettingsPage() {
   const { section = "workspace" } = useParams();
   const { workspace } = useWorkspaces();
+  const navRef = useRef<HTMLElement>(null);
+  // Keep the active section visible in the sideways-scrolling mobile tab row
+  // (scrolls the row only, never the page).
+  useEffect(() => {
+    const nav = navRef.current;
+    const active = nav?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (nav && active && nav.scrollWidth > nav.clientWidth)
+      nav.scrollLeft = active.offsetLeft - nav.offsetLeft - 16;
+  }, [section]);
   const current = sections.find((s) => s.key === section);
   if (!current) return <Navigate to="/settings" replace />;
   // Without a workspace only the account section is usable.
@@ -53,13 +62,19 @@ function SettingsPage() {
         Manage your workspace and personal preferences.
       </p>
       <div className="mt-6 grid gap-6 md:grid-cols-[190px_1fr]">
-        <nav className="flex gap-1 overflow-x-auto md:flex-col">
+        {/* On small screens the sections scroll sideways; the fade hints at more. */}
+        <nav
+          ref={navRef}
+          aria-label="Settings sections"
+          className="flex gap-1 overflow-x-auto [mask-image:linear-gradient(to_right,black_85%,transparent)] md:flex-col md:[mask-image:none]"
+        >
           {sections
             .filter((s) => workspace || s.key === "account")
             .map(({ key, label }) => (
               <Link
                 key={key}
                 to={key === "workspace" ? "/settings" : `/settings/${key}`}
+                aria-current={section === key ? "page" : undefined}
                 className={cn(
                   "whitespace-nowrap rounded-md px-3 py-2 text-xs",
                   section === key
@@ -76,7 +91,10 @@ function SettingsPage() {
           <p className="mt-1 text-xs text-muted-foreground">{current.description}</p>
           <Suspense fallback={<Skeleton className="mt-5 h-40 w-full" />}>
             {section === "account" ? (
-              <AccountSettings />
+              <>
+                <AccountSettings />
+                <ChangePasswordForm />
+              </>
             ) : section === "members" ? (
               <MembersSettings />
             ) : section === "roles" ? (
@@ -235,12 +253,12 @@ function GeneralSettings({ workspace }: { workspace: Workspace }) {
           </label>
         </fieldset>
         {banner && (
-          <p role="alert" className="text-[11px] text-red-300">
+          <p role="alert" className="text-xs text-red-300">
             {banner}
           </p>
         )}
         {!editable && !accessLoading && (
-          <p className="text-[11px] text-muted-foreground">
+          <p className="text-xs text-muted-foreground">
             {workspace.status === "suspended"
               ? "The workspace is suspended, so its details are read-only."
               : "Your role can view these details but not change them."}
@@ -293,7 +311,7 @@ function GeneralSettings({ workspace }: { workspace: Workspace }) {
           </Button>
         </div>
         {membership?.is_owner && (
-          <p className="mt-2 text-[11px] text-muted-foreground">
+          <p className="mt-2 text-xs text-muted-foreground">
             As the owner you can’t leave; transfer ownership in Members first.
           </p>
         )}
@@ -381,7 +399,7 @@ function AccountSettings() {
         <input readOnly value={user?.email ?? ""} className="form-input mt-1.5" />
       </label>
       {error && (
-        <p role="alert" className="text-[11px] text-red-300">
+        <p role="alert" className="text-xs text-red-300">
           {error}
         </p>
       )}
@@ -396,6 +414,94 @@ function AccountSettings() {
           </span>
         )}
       </div>
+    </form>
+  );
+}
+
+const passwordSchema = z
+  .object({
+    current: z.string().min(1, "Enter your current password."),
+    next: z.string().min(8, "Use at least 8 characters."),
+    confirm: z.string(),
+  })
+  .refine((v) => v.next === v.confirm, { path: ["confirm"], message: "The passwords don’t match." });
+type PasswordForm = z.infer<typeof passwordSchema>;
+
+/**
+ * POST /accounts/change-password/. The backend signs the user out everywhere
+ * afterwards, so on success the app returns to sign-in with a notice.
+ */
+function ChangePasswordForm() {
+  const { changePassword } = useAuth();
+  const [serverError, setServerError] = useState("");
+  const {
+    register,
+    handleSubmit,
+    setError,
+    formState: { errors, isSubmitting },
+  } = useForm<PasswordForm>({ resolver: zodResolver(passwordSchema) });
+  const onSubmit = handleSubmit(async (values) => {
+    setServerError("");
+    try {
+      await changePassword(values.current, values.next);
+    } catch (error) {
+      const apiError = normalizeApiError(error);
+      const current = apiError.fieldErrors.current_password;
+      const next = apiError.fieldErrors.new_password;
+      if (current) setError("current", { message: current.join(" ") });
+      if (next) setError("next", { message: next.join(" ") });
+      if (!current && !next) setServerError(describeError(error));
+    }
+  });
+  return (
+    <form onSubmit={onSubmit} className="mt-8 max-w-md space-y-4 border-t border-border pt-6" noValidate>
+      <div>
+        <h3 className="text-sm font-medium">Change password</h3>
+        <p className="mt-1 text-xs text-muted-foreground">
+          You’ll be signed out on every device and sign in again with the new password.
+        </p>
+      </div>
+      <label className="block text-xs font-medium">
+        Current password
+        <input
+          type="password"
+          autoComplete="current-password"
+          aria-invalid={errors.current ? true : undefined}
+          {...register("current")}
+          className="form-input mt-1.5"
+        />
+        <FieldError messages={errors.current?.message ? [errors.current.message] : undefined} />
+      </label>
+      <label className="block text-xs font-medium">
+        New password
+        <input
+          type="password"
+          autoComplete="new-password"
+          aria-invalid={errors.next ? true : undefined}
+          {...register("next")}
+          className="form-input mt-1.5"
+        />
+        <FieldError messages={errors.next?.message ? [errors.next.message] : undefined} />
+      </label>
+      <label className="block text-xs font-medium">
+        Confirm new password
+        <input
+          type="password"
+          autoComplete="new-password"
+          aria-invalid={errors.confirm ? true : undefined}
+          {...register("confirm")}
+          className="form-input mt-1.5"
+        />
+        <FieldError messages={errors.confirm?.message ? [errors.confirm.message] : undefined} />
+      </label>
+      {serverError && (
+        <p role="alert" className="text-xs text-red-300">
+          {serverError}
+        </p>
+      )}
+      <Button type="submit" size="sm" disabled={isSubmitting}>
+        {isSubmitting ? "Changing…" : "Change password"}
+      </Button>
     </form>
   );
 }

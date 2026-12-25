@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { cloneElement, isValidElement, useId, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
@@ -188,10 +188,6 @@ function AuthForm({ mode }: { mode: Mode }) {
           <span className="text-base font-semibold">PlusOps</span>
         </div>
         <div className="relative z-10 max-w-lg pb-8">
-          <div className="mb-5 flex items-center gap-2 text-xs text-emerald-300">
-            <span className="size-1.5 rounded-full bg-emerald-400" />
-            All systems operational
-          </div>
           <h1 className="text-4xl font-semibold leading-tight tracking-[-.04em]">
             Know what broke.
             <br />
@@ -201,28 +197,22 @@ function AuthForm({ mode }: { mode: Mode }) {
             One clear view of errors, performance, and application health across
             every service you ship.
           </p>
-          <div className="mt-10 rounded-lg border border-border bg-surface/75 p-4">
-            <div className="flex justify-between text-xs text-muted-foreground">
-              <span>Events ingested · last 24h</span>
-              <span className="text-foreground">2.4M</span>
-            </div>
-            <div className="mt-4 flex h-14 items-end gap-1">
-              {[
-                30, 48, 38, 61, 43, 72, 57, 83, 62, 75, 52, 92, 64, 78, 68, 98,
-                70, 84, 63, 90, 72, 100, 77, 88, 70, 95, 74, 82, 65, 91, 78,
-                100,
-              ].map((h, i) => (
-                <span
-                  key={i}
-                  className="flex-1 rounded-t-sm bg-primary/55"
-                  style={{ height: `${h}%` }}
-                />
-              ))}
-            </div>
-          </div>
+          {/* What the product does, not live figures: this page has no data to show. */}
+          <ul className="mt-10 space-y-3 text-sm text-muted-foreground">
+            {[
+              "Errors and events from every environment, grouped into issues",
+              "Alert rules that notify your team by email or webhook",
+              "Workspaces with roles, so each person sees what they need",
+            ].map((item) => (
+              <li key={item} className="flex items-start gap-2.5">
+                <span className="mt-2 size-1.5 shrink-0 rounded-full bg-primary" aria-hidden="true" />
+                {item}
+              </li>
+            ))}
+          </ul>
         </div>
         <div className="relative z-10 text-xs text-muted-foreground">
-          © 2025 PlusOps · Preview environment
+          © {new Date().getFullYear()} PlusOps
         </div>
         <div className="pointer-events-none absolute -right-32 top-1/4 size-[430px] rounded-full border border-white/[.035]" />
         <div className="pointer-events-none absolute -right-20 top-[30%] size-[300px] rounded-full border border-white/[.04]" />
@@ -278,7 +268,7 @@ function AuthForm({ mode }: { mode: Mode }) {
               {notice && (
                 <p
                   role="status"
-                  className="rounded-md border border-emerald-400/25 bg-emerald-400/10 px-3 py-2.5 text-[11px] leading-5 text-emerald-200"
+                  className="rounded-md border border-emerald-400/25 bg-emerald-400/10 px-3 py-2.5 text-xs leading-5 text-emerald-200"
                 >
                   {notice}
                 </p>
@@ -286,7 +276,7 @@ function AuthForm({ mode }: { mode: Mode }) {
               {formError && (
                 <div
                   role="alert"
-                  className="rounded-md border border-red-400/25 bg-red-400/10 px-3 py-2.5 text-[11px] leading-5 text-red-200"
+                  className="rounded-md border border-red-400/25 bg-red-400/10 px-3 py-2.5 text-xs leading-5 text-red-200"
                 >
                   {formError}
                   {loginRejected && (
@@ -335,6 +325,7 @@ function AuthForm({ mode }: { mode: Mode }) {
                     <input
                       type={visible ? "text" : "password"}
                       autoComplete={mode === "login" ? "current-password" : "new-password"}
+                      aria-invalid={errors.password ? true : undefined}
                       {...field("password")}
                       placeholder={mode === "login" ? "Your password" : "At least 8 characters"}
                       className="form-input pr-10"
@@ -422,16 +413,6 @@ function AuthForm({ mode }: { mode: Mode }) {
               )}
             </p>
           )}
-          <p className="mt-10 text-center text-[10px] text-muted-foreground">
-            Protected by PlusOps ·{" "}
-            <Link to="/" className="hover:text-foreground">
-              Privacy
-            </Link>{" "}
-            ·{" "}
-            <Link to="/" className="hover:text-foreground">
-              Terms
-            </Link>
-          </p>
         </div>
       </main>
     </div>
@@ -447,12 +428,25 @@ function Field({
   error?: string;
   children: import("react").ReactNode;
 }) {
+  const errorId = useId();
+  // The field's control is marked invalid and points at its message, so screen
+  // readers announce the error with the field (not only visually).
+  const control =
+    isValidElement<Record<string, unknown>>(children) &&
+    (children.type === "input" || children.type === "select" || children.type === "textarea")
+    ? cloneElement(children, {
+        "aria-invalid": error ? true : undefined,
+        "aria-describedby": error ? errorId : undefined,
+      })
+    : children;
   return (
     <label className="block text-xs font-medium">
       {label}
-      <div className="mt-1.5">{children}</div>
+      <div className="mt-1.5">{control}</div>
       {error && (
-        <span className="mt-1 block text-[11px] text-red-300">{error}</span>
+        <span id={errorId} role="alert" className="mt-1 block text-xs text-red-300">
+          {error}
+        </span>
       )}
     </label>
   );

@@ -42,11 +42,17 @@ function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastContext.Provider value={value}>
       {children}
-      <div className="pointer-events-none fixed bottom-4 right-4 z-[70] flex w-[min(380px,calc(100vw-2rem))] flex-col gap-2">
+      {/* One persistent live region (present before any toast appears), so
+          screen readers reliably announce each new message. */}
+      <div
+        aria-live="polite"
+        aria-relevant="additions"
+        className="pointer-events-none fixed bottom-4 right-4 z-[70] flex w-[min(380px,calc(100vw-2rem))] flex-col gap-2"
+      >
         {toasts.map((toast) => (
           <div
             key={toast.id}
-            role={toast.tone === "error" ? "alert" : "status"}
+            role={toast.tone === "error" ? "alert" : undefined}
             className={cn(
               "pointer-events-auto flex items-start justify-between gap-3 rounded-md border px-3 py-2.5 text-xs shadow-2xl",
               toast.tone === "error"

@@ -3,9 +3,12 @@ import {
   BrowserRouter,
   Navigate,
   Route,
+  Link,
   Routes,
   useLocation,
 } from "react-router-dom";
+import { ErrorBoundary } from "@/components/ui/error-boundary";
+import { Button } from "@/components/ui/button";
 import { useAuth } from "@/app/providers/auth-provider";
 import { AppLayout } from "@/app/layouts/app-layout";
 import { WorkspaceProvider } from "@/app/providers/workspace-provider";
@@ -42,15 +45,37 @@ const sessionLoader = (
 
 // UX only: the backend enforces authentication and permissions on every request.
 function Protected({ children }: { children: React.ReactNode }) {
-  const { isAuthenticated, isLoading } = useAuth();
+  const { isAuthenticated, isLoading, restoreError, retryRestore, sessionEndedNotice } = useAuth();
   const location = useLocation();
   if (isLoading) return sessionLoader;
+  // The server could not be reached while restoring the session: the session
+  // may still be valid, so offer a retry rather than the sign-in page.
+  if (!isAuthenticated && restoreError)
+    return (
+      <div role="alert" className="grid min-h-screen place-items-center p-6 text-center">
+        <div className="max-w-sm">
+          <h1 className="text-base font-semibold">Can’t reach PlusOps</h1>
+          <p className="mt-1 text-sm text-muted-foreground">{restoreError.message}</p>
+          <div className="mt-5 flex justify-center gap-2">
+            <Button size="sm" onClick={retryRestore}>
+              Try again
+            </Button>
+            <Link to="/login" className="inline-flex h-8 items-center px-3 text-xs text-muted-foreground hover:text-foreground">
+              Sign in again
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
   if (!isAuthenticated)
     return (
       <Navigate
         to="/login"
         replace
-        state={{ from: `${location.pathname}${location.search}${location.hash}` }}
+        state={{
+          from: `${location.pathname}${location.search}${location.hash}`,
+          notice: sessionEndedNotice ?? undefined,
+        }}
       />
     );
   return children;
@@ -68,6 +93,7 @@ function GuestOnly({ children }: { children: React.ReactNode }) {
 function AppRouter() {
   return (
     <BrowserRouter>
+      <ErrorBoundary>
       <Suspense
         fallback={
           <div className="grid min-h-screen place-items-center text-sm text-muted-foreground">
@@ -128,18 +154,16 @@ function AppRouter() {
                   <p className="mt-2 text-muted-foreground">
                     This route doesn’t exist.
                   </p>
-                  <a
-                    className="mt-4 inline-block text-primary"
-                    href="/dashboard"
-                  >
+                  <Link className="mt-4 inline-block text-primary" to="/dashboard">
                     Return to dashboard
-                  </a>
+                  </Link>
                 </div>
               </div>
             }
           />
         </Routes>
       </Suspense>
+      </ErrorBoundary>
     </BrowserRouter>
   );
 }

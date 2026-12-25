@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useRef, useState, type ReactNode } from "react";
 import { Check, ChevronDown, Search } from "lucide-react";
 import { useDebouncedValue } from "@/components/ui/data-states";
 import { useProjectName, useProjectPages } from "@/hooks/use-projects";
+import { useDismiss } from "@/hooks/use-dismiss";
 import { cn } from "@/lib/utils";
 
 /**
@@ -36,21 +37,14 @@ function ProjectPicker({
   const selectedName = useProjectName(value || null);
   const root = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    if (!open) return;
-    function onPointer(event: MouseEvent) {
-      if (!root.current?.contains(event.target as Node)) setOpen(false);
-    }
-    function onKey(event: KeyboardEvent) {
-      if (event.key === "Escape") setOpen(false);
-    }
-    document.addEventListener("mousedown", onPointer);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", onPointer);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [open]);
+  const trigger = useRef<HTMLButtonElement>(null);
+  // Outside click or Escape closes the list. Escape is consumed here, so inside
+  // a dialog it closes only the list, not the dialog; focus returns to the trigger.
+  const close = useCallback((reason: "outside" | "escape") => {
+    setOpen(false);
+    if (reason === "escape") trigger.current?.focus();
+  }, []);
+  useDismiss(root, open, close);
 
   const choose = (projectId: string) => {
     setOpen(false);
@@ -63,13 +57,14 @@ function ProjectPicker({
   return (
     <div ref={root} className="relative">
       <button
+        ref={trigger}
         type="button"
         disabled={disabled}
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-label={label || "Project"}
         onClick={() => setOpen((o) => !o)}
-        className="flex h-9 items-center gap-1 rounded-md border border-border bg-surface px-2.5 text-[11px] text-muted-foreground disabled:opacity-50"
+        className="flex h-9 items-center gap-1 rounded-md border border-border bg-surface px-2.5 text-xs text-muted-foreground disabled:opacity-50"
       >
         {label}
         <span className="max-w-[180px] truncate text-foreground">
@@ -78,7 +73,7 @@ function ProjectPicker({
         <ChevronDown size={12} />
       </button>
       {open && (
-        <div className="absolute left-0 z-40 mt-1 w-72 rounded-md border border-border bg-surface p-1 shadow-2xl">
+        <div className="absolute left-0 z-40 mt-1 w-72 max-w-[calc(100vw-2rem)] rounded-md border border-border bg-surface p-1 shadow-2xl">
           <label className="flex items-center gap-2 border-b border-border px-2 pb-2 pt-1">
             <Search size={13} className="text-muted-foreground" />
             <input
@@ -102,23 +97,23 @@ function ProjectPicker({
               </Item>
             )}
             {pages.isPending ? (
-              <div className="px-2 py-2 text-[11px] text-muted-foreground">Loading projects…</div>
+              <div className="px-2 py-2 text-xs text-muted-foreground">Loading projects…</div>
             ) : pages.isError ? (
-              <div className="px-2 py-2 text-[11px] text-rose-300">
+              <div className="px-2 py-2 text-xs text-rose-300">
                 Couldn’t load projects.{" "}
-                <button className="underline" onClick={() => void pages.refetch()}>
+                <button type="button" className="underline" onClick={() => void pages.refetch()}>
                   Retry
                 </button>
               </div>
             ) : !projects.length ? (
-              <div className="px-2 py-2 text-[11px] text-muted-foreground">
+              <div className="px-2 py-2 text-xs text-muted-foreground">
                 {search.trim() ? "No projects match." : "No projects yet."}
               </div>
             ) : (
               projects.map((project) => (
                 <Item key={project.id} selected={project.id === value} onClick={() => choose(project.id)}>
                   <span className="truncate">{project.name}</span>
-                  <span className="ml-1 shrink-0 text-[10px] text-muted-foreground">
+                  <span className="ml-1 shrink-0 text-[11px] text-muted-foreground">
                     {project.status === "archived" ? "archived" : project.platform}
                   </span>
                 </Item>
@@ -129,7 +124,7 @@ function ProjectPicker({
                 type="button"
                 disabled={pages.isFetchingNextPage}
                 onClick={() => void pages.fetchNextPage()}
-                className="w-full rounded px-2 py-2 text-left text-[11px] text-primary hover:bg-surface-hover disabled:opacity-60"
+                className="w-full rounded px-2 py-2 text-left text-xs text-primary hover:bg-surface-hover disabled:opacity-60"
               >
                 {pages.isFetchingNextPage
                   ? "Loading…"
