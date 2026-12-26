@@ -141,16 +141,16 @@ class ArchivedWorkspaceListTests(APITestCase):
             [str(self.active.pk), str(self.archived.pk)],
         )
 
-    def test_admin_with_workspace_update_sees_it_member_and_viewer_do_not(self):
+    def test_only_roles_that_may_archive_see_or_restore_it(self):
+        # SEC-09: an admin (workspace.update but not workspace.archive) must
+        # not be able to undo the owner's archive.
         admin = make_user("archive-admin@example.com")
         member = make_user("archive-member@example.com")
         viewer = make_user("archive-viewer@example.com")
         add_member(self.archived, admin, self.roles[Role.BuiltIn.ADMIN])
         add_member(self.archived, member, self.roles[Role.BuiltIn.MEMBER])
         add_member(self.archived, viewer, self.roles[Role.BuiltIn.VIEWER])
-        self.client.force_authenticate(admin)
-        self.assertEqual(self.ids(self.client.get(self.url)), [str(self.archived.pk)])
-        for user in (member, viewer):
+        for user in (admin, member, viewer):
             with self.subTest(user=user.email):
                 self.client.force_authenticate(user)
                 self.assertEqual(self.ids(self.client.get(self.url)), [])

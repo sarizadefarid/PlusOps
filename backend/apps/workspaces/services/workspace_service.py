@@ -104,7 +104,9 @@ def restore_workspace(*, workspace, actor):
         actor=actor,
         action="workspace.restored",
         status_value=Workspace.Status.ACTIVE,
-        permission="workspace.update",
+        # Same permission as archive_workspace: whoever may not archive may
+        # not undo an archive either.
+        permission="workspace.archive",
     )
 
 

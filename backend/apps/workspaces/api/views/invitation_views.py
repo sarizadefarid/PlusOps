@@ -13,11 +13,14 @@ from apps.workspaces.selectors.invitation_selectors import get_workspace_invitat
 from apps.workspaces.selectors.role_selectors import get_role_by_id
 from apps.workspaces.services import invitation_service
 
+from ..throttles import InvitationSendThrottle
 from .base import WorkspaceAPIView
 
 
 class WorkspaceInvitationListView(WorkspaceAPIView):
     permission_map = {"get": "member.read", "post": "member.invite"}
+    throttle_classes = (InvitationSendThrottle,)
+
     def get(self, request, workspace_id):
         workspace = self.get_workspace(workspace_id)
         self.authorize(workspace, "member.read")
@@ -38,6 +41,7 @@ class WorkspaceInvitationListView(WorkspaceAPIView):
 
 class ResendInvitationView(WorkspaceAPIView):
     permission_map = {"post": "member.invite"}
+    throttle_classes = (InvitationSendThrottle,)
 
     def post(self, request, workspace_id, invitation_id):
         workspace = self.get_workspace(workspace_id)

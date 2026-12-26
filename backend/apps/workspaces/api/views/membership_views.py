@@ -34,10 +34,12 @@ class WorkspaceMemberDetailView(WorkspaceAPIView):
 
 
 class LeaveWorkspaceView(WorkspaceAPIView):
-    permission_map = {"post": "member.read"}
+    # Leaving needs only an active membership: a custom role without
+    # member.read must still be able to leave (BUG-04).
+    permission_map = {"post": None}
     def post(self, request, workspace_id):
         workspace = self.get_workspace(workspace_id)
-        self.authorize(workspace, "member.read")
+        self.authorize(workspace)
         membership = membership_service.leave_workspace(workspace=workspace, actor=request.user)
         return Response(MembershipSerializer(membership).data)
 

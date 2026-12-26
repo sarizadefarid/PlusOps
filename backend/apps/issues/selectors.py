@@ -1,4 +1,4 @@
-from django.db.models import Q
+from django.db.models import Case, IntegerField, Q, Value, When
 
 from apps.projects.models import Project
 
@@ -10,6 +10,26 @@ ORDERING_FIELDS = (
     "occurrence_count",
     "priority",
     "status",
+)
+
+
+# Priority is stored as text, so ordering by the column would sort it
+# alphabetically (critical, high, low, normal). Rank it by severity instead:
+# "priority" runs low -> critical, "-priority" runs critical -> low (BUG-08).
+PRIORITY_RANK = Case(
+    *(
+        When(priority=value, then=Value(rank))
+        for rank, value in enumerate(
+            (
+                Issue.Priority.LOW,
+                Issue.Priority.NORMAL,
+                Issue.Priority.HIGH,
+                Issue.Priority.CRITICAL,
+            )
+        )
+    ),
+    default=Value(-1),
+    output_field=IntegerField(),
 )
 
 
@@ -33,6 +53,10 @@ def _filter_issues(qs, filters):
     ordering = filters.get("ordering", "-last_seen")
     if ordering.lstrip("-") not in ORDERING_FIELDS:
         ordering = "-last_seen"
+    if ordering.lstrip("-") == "priority":
+        rank = PRIORITY_RANK
+        key = rank.desc() if ordering.startswith("-") else rank.asc()
+        return qs.order_by(key, "-last_seen", "-id")
     return qs.order_by(ordering, "-id")
 
 

@@ -1,5 +1,7 @@
 import re
 
+from django.core.cache import cache
+
 from django.core import mail
 from django.test import SimpleTestCase, override_settings
 from django.urls import reverse
@@ -20,7 +22,14 @@ from .views import LoginThrottle, SensitiveThrottle
         "DEFAULT_AUTHENTICATION_CLASSES": ["rest_framework_simplejwt.authentication.JWTAuthentication"],
         "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
         "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
-        "DEFAULT_THROTTLE_RATES": {"login": "1000/minute", "sensitive": "1000/hour"},
+        "DEFAULT_THROTTLE_RATES": {
+            "login": "1000/minute",
+            "sensitive": "1000/hour",
+            "login_email": "1000/hour",
+            "sensitive_email": "1000/hour",
+            "token_refresh": "1000/minute",
+            "password_change": "1000/hour",
+        },
     },
 )
 class AccountsAPITests(APITestCase):
@@ -28,8 +37,7 @@ class AccountsAPITests(APITestCase):
 
     def setUp(self):
         super().setUp()
-        LoginThrottle.THROTTLE_RATES = {**LoginThrottle.THROTTLE_RATES, "login": "1000/minute"}
-        SensitiveThrottle.THROTTLE_RATES = {**SensitiveThrottle.THROTTLE_RATES, "sensitive": "1000/hour"}
+        cache.clear()
 
     def post(self, url, data, **kwargs):
         with self.captureOnCommitCallbacks(execute=True):
@@ -62,9 +70,36 @@ class AccountsAPITests(APITestCase):
         self.assertEqual(len(mail.outbox), 1)
         self.assertNotIn(self.token_from_email(), AccountToken.objects.get(user=user).token_hash)
 
-    def test_duplicate_email_case_insensitive(self):
+    def test_duplicate_email_is_indistinguishable_from_new_registration(self):
+        # SEC-05: the response must not reveal that the address is taken.
         self.user(email="existing@example.com")
-        self.assertEqual(self.register("Existing@Example.com").status_code, status.HTTP_400_BAD_REQUEST)
+        duplicate = self.register("Existing@Example.com")
+        fresh = self.register("fresh@example.com")
+        self.assertEqual(duplicate.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(duplicate.data["message"], fresh.data["message"])
+        self.assertEqual(set(duplicate.data["user"]), {"email"})
+        self.assertEqual(User.objects.filter(email="existing@example.com").count(), 1)
+        self.assertTrue(User.objects.get(email="existing@example.com").check_password(self.password))
+
+    def test_registering_unverified_address_again_resends_verification(self):
+        self.register("pending@example.com")
+        response = self.register("pending@example.com")
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(len(mail.outbox), 2)
+        self.assertEqual(self.verify("pending@example.com", self.token_from_email(1)).status_code, status.HTTP_200_OK)
+
+    def test_concurrent_duplicate_registration_is_not_a_500(self):
+        # BUG-07: the existence check passes for both racers; the loser hits
+        # the unique constraint and must get the normal response.
+        from unittest import mock
+
+        self.user(email="race@example.com", active=False)
+        with mock.patch("apps.accounts.services.User.objects.filter") as flt:
+            flt.return_value.exists.return_value = False
+            flt.return_value.first.return_value = None
+            response = self.register("race@example.com")
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(User.objects.filter(email="race@example.com").count(), 1)
 
     def test_invalid_email_mismatch_short_and_weak_passwords(self):
         self.assertEqual(self.register("bad-email").status_code, status.HTTP_400_BAD_REQUEST)
@@ -227,3 +262,97 @@ class ThrottleClientIdentTests(SimpleTestCase):
 
     def test_direct_request_without_proxy_header_uses_peer_address(self):
         self.assertEqual(self.ident(1, remote_addr="203.0.113.9"), "203.0.113.9")
+
+
+@override_settings(
+    EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
+    CELERY_TASK_ALWAYS_EAGER=True,
+    APP_ENCRYPTION_KEYS=["AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="],
+)
+class AnonymousThrottleBypassTests(APITestCase):
+    """SEC-02: a valid Bearer token must not switch the account throttles off."""
+
+    password = "Unique-Secure-Account-Password-739!"
+
+    def setUp(self):
+        cache.clear()
+        self.user = User.objects.create_user(
+            email="victim@example.com", password=self.password, is_active=True
+        )
+        self.attacker = User.objects.create_user(
+            email="attacker@example.com", password=self.password, is_active=True
+        )
+        access = RefreshToken.for_user(self.attacker).access_token
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {access}")
+
+    def tearDown(self):
+        cache.clear()
+
+    def set_rates(self, **rates):
+        merged = {
+            "login": "1000/minute",
+            "login_email": "1000/hour",
+            "sensitive": "1000/hour",
+            "sensitive_email": "1000/hour",
+            **rates,
+        }
+        override = override_settings(REST_FRAMEWORK={
+            "DEFAULT_AUTHENTICATION_CLASSES": ["rest_framework_simplejwt.authentication.JWTAuthentication"],
+            "DEFAULT_THROTTLE_RATES": merged,
+        })
+        override.enable()
+        self.addCleanup(override.disable)
+
+    def test_authenticated_login_attempts_are_still_throttled_per_ip(self):
+        self.set_rates(login="3/minute", login_email="1000/hour")
+        codes = [
+            self.client.post(reverse("login"), {"email": "victim@example.com", "password": "wrong"}, format="json").status_code
+            for _ in range(4)
+        ]
+        self.assertEqual(codes, [400, 400, 400, 429])
+
+    def test_login_attempts_are_throttled_per_email_across_ips(self):
+        self.set_rates(login="1000/minute", login_email="2/hour")
+        codes = [
+            self.client.post(
+                reverse("login"),
+                {"email": "Victim@Example.com", "password": "wrong"},
+                format="json",
+                REMOTE_ADDR=f"203.0.113.{i}",
+            ).status_code
+            for i in range(3)
+        ]
+        self.assertEqual(codes, [400, 400, 429])
+
+    def test_password_reset_requests_are_throttled_for_authenticated_callers(self):
+        self.set_rates(sensitive="2/hour", sensitive_email="1000/hour")
+        codes = [
+            self.client.post(reverse("password-reset-request"), {"email": f"x{i}@example.com"}, format="json").status_code
+            for i in range(3)
+        ]
+        self.assertEqual(codes, [200, 200, 429])
+
+
+class PurgeExpiredAuthTokensTests(APITestCase):
+    def test_purges_expired_jwts_and_old_account_tokens_only(self):
+        from datetime import timedelta
+
+        from django.utils import timezone
+        from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, OutstandingToken
+
+        from .tasks import purge_expired_auth_tokens
+
+        user = User.objects.create_user(email="purge@example.com", password="x-Strong-pass-1")
+        now = timezone.now()
+        old = OutstandingToken.objects.create(user=user, jti="old", token="t1", expires_at=now - timedelta(hours=1))
+        BlacklistedToken.objects.create(token=old)
+        OutstandingToken.objects.create(user=user, jti="live", token="t2", expires_at=now + timedelta(hours=1))
+        for i, expires in enumerate((now - timedelta(days=40), now - timedelta(days=1))):
+            AccountToken.objects.create(
+                user=user, purpose=AccountToken.Purpose.VERIFY_EMAIL,
+                token_hash=f"{i:064d}", expires_at=expires,
+            )
+        purge_expired_auth_tokens()
+        self.assertEqual(list(OutstandingToken.objects.values_list("jti", flat=True)), ["live"])
+        self.assertFalse(BlacklistedToken.objects.exists())
+        self.assertEqual(AccountToken.objects.count(), 1)

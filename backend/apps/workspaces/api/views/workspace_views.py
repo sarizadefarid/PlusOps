@@ -83,7 +83,9 @@ class ArchiveWorkspaceView(WorkspaceLifecycleView):
 class RestoreWorkspaceView(WorkspaceLifecycleView):
     action = "restore_workspace"
     allow_archived = True
-    permission_map = {"post": "workspace.update"}
+    # Reversing an archive needs the same permission as archiving, so an
+    # admin cannot undo the owner's decision (SEC-09).
+    permission_map = {"post": "workspace.archive"}
 
 
 class SuspendWorkspaceView(WorkspaceLifecycleView):

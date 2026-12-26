@@ -119,7 +119,9 @@ class AlertRuleSerializer(serializers.ModelSerializer):
         )
 
     def get_channel_ids(self, obj):
-        return list(obj.channels.values_list("pk", flat=True))
+        # .all() reuses the selector's prefetch; values_list() would issue one
+        # query per rule in a list response.
+        return [channel.pk for channel in obj.channels.all()]
 
 
 class NotificationChannelInputSerializer(serializers.Serializer):
@@ -160,7 +162,7 @@ class NotificationChannelSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
     def get_webhook_configured(self, obj):
-        return bool(obj.webhook_url)
+        return bool(obj.webhook_url_encrypted)
 
 
 class AlertInstanceSerializer(serializers.ModelSerializer):

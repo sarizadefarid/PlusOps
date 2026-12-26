@@ -6,7 +6,7 @@ import { tokenStore, type TokenPair } from "./token-store";
 export type Credentials = { email: string; password: string };
 export type Registration = Credentials & { passwordConfirm: string };
 export type ProfileUpdate = { firstName?: string; lastName?: string };
-export type RegistrationResult = { message: string; user: { id: number; email: string } };
+export type RegistrationResult = { message: string; user: { email: string } };
 type MessageResponse = { message: string };
 type UserResponse = {
   id: number;

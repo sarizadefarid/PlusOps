@@ -29,12 +29,32 @@ class AlertEvaluationTests(TestCase):
             name=name, rule_type=rule_type, created_by=self.owner, **options,
         )
 
-    def make_event(self, *, level="error", occurred_at=None, issue=None):
-        return Event.objects.create(
+    def make_event(self, *, level="error", occurred_at=None, issue=None, received_at=None):
+        # Alert windows use received_at; by default the event arrives when it occurs.
+        occurred_at = occurred_at or timezone.now()
+        event = Event.objects.create(
             project=self.project, environment=self.environment, event_type="exception",
             category=Event.Category.TECHNICAL, level=level, message="test error",
-            payload={}, context={}, occurred_at=occurred_at or timezone.now(), issue=issue,
+            payload={}, context={}, occurred_at=occurred_at, issue=issue,
         )
+        Event.objects.filter(pk=event.pk).update(received_at=received_at or occurred_at)
+        return event
+
+    def test_window_uses_receipt_time_not_client_occurred_at(self):
+        """BUG-03: a late or clock-skewed event still counts when it is received."""
+        rule = self.make_rule(AlertRule.Type.ERROR_COUNT, threshold=1, operator=AlertRule.Operator.GTE,
+                              evaluation_window=5, cooldown_period=0)
+        now = timezone.now()
+        self.make_event(occurred_at=now - timedelta(hours=3), received_at=now - timedelta(seconds=5))
+        self.assertEqual(len(evaluate_rule(rule=rule, now=now)), 1)
+
+    def test_event_received_before_window_is_ignored_even_with_recent_occurred_at(self):
+        rule = self.make_rule(AlertRule.Type.ERROR_COUNT, threshold=1, operator=AlertRule.Operator.GTE,
+                              evaluation_window=5, cooldown_period=0)
+        now = timezone.now()
+        # A client clock running ahead must not pull an old event into the window.
+        self.make_event(occurred_at=now - timedelta(seconds=5), received_at=now - timedelta(hours=1))
+        self.assertEqual(evaluate_rule(rule=rule, now=now), [])
 
     def make_issue(self, *, priority=Issue.Priority.NORMAL, status=Issue.Status.UNRESOLVED):
         now = timezone.now()

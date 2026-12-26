@@ -105,11 +105,23 @@ class ProductionEntryPointTests(APITestCase):
 
     def test_wsgi_and_asgi_default_to_hardened_production_settings(self):
         backend_dir = Path(__file__).resolve().parents[3]
-        for entrypoint in ("wsgi", "asgi"):
-            with self.subTest(entrypoint=entrypoint):
+        cases = (
+            ("wsgi", None, "django.core.cache.backends.db.DatabaseCache"),
+            ("asgi", None, "django.core.cache.backends.db.DatabaseCache"),
+            ("wsgi", "redis://localhost:6379/2", "django.core.cache.backends.redis.RedisCache"),
+        )
+        for entrypoint, cache_url, cache_backend in cases:
+            with self.subTest(entrypoint=entrypoint, cache_url=cache_url):
                 child_env = os.environ.copy()
-                child_env.pop("DJANGO_SETTINGS_MODULE", None)
-                child_env.pop("TRUSTED_PROXY_COUNT", None)
+                # Variables the surrounding environment (e.g. compose) may set
+                # and that change the asserted settings.
+                for name in (
+                    "DJANGO_SETTINGS_MODULE", "TRUSTED_PROXY_COUNT", "CACHE_URL",
+                    "SENTRY_DSN", "API_DOCS_PUBLIC", "SECURE_SSL_REDIRECT",
+                ):
+                    child_env.pop(name, None)
+                if cache_url:
+                    child_env["CACHE_URL"] = cache_url
                 child_env.update(
                     {
                         "SECRET_KEY": PRODUCTION_TEST_SECRET_KEY,
@@ -132,8 +144,9 @@ class ProductionEntryPointTests(APITestCase):
                     "assert settings.SECURE_SSL_REDIRECT is True\n"
                     "assert settings.SESSION_COOKIE_SECURE is True\n"
                     "assert settings.CSRF_COOKIE_SECURE is True\n"
-                    "assert settings.CACHES['default']['BACKEND'] == "
-                    "'django.core.cache.backends.db.DatabaseCache'\n"
+                    f"assert settings.CACHES['default']['BACKEND'] == {cache_backend!r}\n"
+                    "assert settings.SPECTACULAR_SETTINGS['SERVE_PERMISSIONS'] == "
+                    "['rest_framework.permissions.IsAdminUser']\n"
                     "assert settings.REST_FRAMEWORK['NUM_PROXIES'] == 1\n"
                 )
                 result = subprocess.run(

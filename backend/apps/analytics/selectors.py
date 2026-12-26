@@ -81,6 +81,11 @@ def overview(*, workspace, project_id=None, environment_id=None, start=None, end
 def timeseries(
     *, workspace, interval, start, end, project_id=None, environment_id=None
 ):
+    # Buckets are truncated in UTC, so the cursor must walk in UTC as well.
+    # The API hands over datetimes in TIME_ZONE (Asia/Baku); without this the
+    # day/week/month cursors never match a bucket and every row is 0 (BUG-01).
+    start = start.astimezone(UTC)
+    end = end.astimezone(UTC)
     _, _, events, issues = scoped_querysets(
         workspace=workspace, project_id=project_id, environment_id=environment_id
     )

@@ -35,13 +35,13 @@ def get_user_archived_workspaces(*, user, search=None):
     """Archived, not soft-deleted workspaces that ``user`` may restore.
 
     An archived workspace is NotFound for every endpoint except restore, which
-    requires an active membership with ``workspace.update`` (owners hold every
-    permission). Listing follows exactly that rule. The membership conditions
+    requires an active membership with ``workspace.archive`` (the permission
+    archiving itself needs; owners hold every permission). Listing follows exactly that rule. The membership conditions
     sit in one filter() call so they must hold for the same membership row.
     """
     queryset = Workspace.objects.filter(
         Q(memberships__is_owner=True)
-        | Q(memberships__role__permissions__codename="workspace.update"),
+        | Q(memberships__role__permissions__codename="workspace.archive"),
         memberships__user=user,
         memberships__status=Membership.Status.ACTIVE,
         deleted_at__isnull=True,
