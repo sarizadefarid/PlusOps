@@ -5,6 +5,7 @@ from django.db import IntegrityError, transaction
 from django.utils import timezone
 from rest_framework.exceptions import APIException, NotFound, ValidationError
 
+from apps.common.audit import write_audit
 from apps.workspaces.models import Workspace
 from apps.workspaces.services.common import require_membership
 
@@ -58,6 +59,30 @@ def _new_secret():
     return plaintext, hashlib.sha256(plaintext.encode("utf-8")).hexdigest()
 
 
+def _audit(*, workspace, actor, action, target, **metadata):
+    # Audit entries never carry key material: only IDs, names and counts.
+    write_audit(
+        workspace=workspace,
+        actor=actor,
+        action=action,
+        target=target,
+        metadata=metadata,
+    )
+
+
+def _audit_key(*, environment, actor, action, api_key, **metadata):
+    project = environment.project
+    _audit(
+        workspace=project.workspace,
+        actor=actor,
+        action=action,
+        target=api_key,
+        project_id=str(project.pk),
+        environment=environment.name,
+        **metadata,
+    )
+
+
 def _disable_project_keys(*, project):
     return APIKey.objects.filter(
         environment__project=project, revoked_at__isnull=True
@@ -98,6 +123,14 @@ def create_project(*, workspace, actor, name, platform, description="", website_
         raise ProjectConflict(
             "Project data conflicts with an existing record."
         ) from exc
+    _audit(
+        workspace=workspace,
+        actor=actor,
+        action="project.created",
+        target=project,
+        name=project.name,
+        environments=sorted(plaintext_keys),
+    )
     return project, plaintext_keys
 
 
@@ -123,6 +156,13 @@ def update_project(*, project, actor, **changes):
         raise ProjectConflict(
             "A project with this name already exists in the workspace."
         ) from exc
+    _audit(
+        workspace=project.workspace,
+        actor=actor,
+        action="project.updated",
+        target=project,
+        fields=sorted(changes),
+    )
     return project
 
 
@@ -136,7 +176,14 @@ def archive_project(*, project, actor):
         raise ValidationError("Only active projects can be archived.")
     project.status = Project.Status.ARCHIVED
     project.save(update_fields=("status", "updated_at"))
-    _disable_project_keys(project=project)
+    revoked = _disable_project_keys(project=project)
+    _audit(
+        workspace=project.workspace,
+        actor=actor,
+        action="project.archived",
+        target=project,
+        api_keys_revoked=revoked,
+    )
     return project
 
 
@@ -152,6 +199,9 @@ def restore_project(*, project, actor):
     _ensure_capacity(workspace=workspace, adding=0)
     project.status = Project.Status.ACTIVE
     project.save(update_fields=("status", "updated_at"))
+    _audit(
+        workspace=workspace, actor=actor, action="project.restored", target=project
+    )
     return project
 
 
@@ -165,7 +215,14 @@ def soft_delete_project(*, project, actor):
         return project
     project.deleted_at = timezone.now()
     project.save(update_fields=("deleted_at", "updated_at"))
-    _disable_project_keys(project=project)
+    revoked = _disable_project_keys(project=project)
+    _audit(
+        workspace=project.workspace,
+        actor=actor,
+        action="project.deleted",
+        target=project,
+        api_keys_revoked=revoked,
+    )
     return project
 
 
@@ -187,6 +244,12 @@ def restore_deleted_project(*, project, actor):
         raise ProjectConflict(
             "A project with this name already exists in the workspace."
         ) from exc
+    _audit(
+        workspace=workspace,
+        actor=actor,
+        action="project.undeleted",
+        target=project,
+    )
     return project
 
 
@@ -235,11 +298,15 @@ def create_api_key(*, environment, actor):
             "This environment already has an active API key; rotate it instead."
         )
     try:
-        return _create_api_key_record(environment=environment)
+        api_key, plaintext = _create_api_key_record(environment=environment)
     except IntegrityError as exc:
         raise ProjectConflict(
             "This environment already has an active API key."
         ) from exc
+    _audit_key(
+        environment=environment, actor=actor, action="api_key.created", api_key=api_key
+    )
+    return api_key, plaintext
 
 
 @transaction.atomic
@@ -255,9 +322,17 @@ def rotate_api_key(*, environment, actor):
     current.revoked_at = timezone.now()
     current.save(update_fields=("revoked_at",))
     try:
-        return _create_api_key_record(environment=environment)
+        api_key, plaintext = _create_api_key_record(environment=environment)
     except IntegrityError as exc:
         raise ProjectConflict("Could not create the replacement API key.") from exc
+    _audit_key(
+        environment=environment,
+        actor=actor,
+        action="api_key.rotated",
+        api_key=api_key,
+        previous_key_id=str(current.pk),
+    )
+    return api_key, plaintext
 
 
 @transaction.atomic
@@ -272,4 +347,7 @@ def revoke_api_key(*, environment, actor):
         return None
     current.revoked_at = timezone.now()
     current.save(update_fields=("revoked_at",))
+    _audit_key(
+        environment=environment, actor=actor, action="api_key.revoked", api_key=current
+    )
     return current

@@ -11,10 +11,9 @@ class RegisterSerializer(serializers.Serializer):
     password_confirm = serializers.CharField(write_only=True, trim_whitespace=False)
 
     def validate_email(self, value):
-        value = value.strip().lower()
-        if User.objects.filter(email__iexact=value).exists():
-            raise serializers.ValidationError("A user with this email already exists.")
-        return value
+        # Whether the address is already registered is deliberately not
+        # reported here: the service answers both cases identically (SEC-05).
+        return value.strip().lower()
 
     def validate(self, attrs):
         if attrs["password"] != attrs["password_confirm"]:
@@ -102,7 +101,6 @@ class MessageSerializer(serializers.Serializer):
 
 
 class RegistrationUserSerializer(serializers.Serializer):
-    id = serializers.IntegerField()
     email = serializers.EmailField()
 
 

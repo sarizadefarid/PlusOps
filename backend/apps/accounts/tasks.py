@@ -164,3 +164,25 @@ def dispatch_pending_account_emails(limit=500):
         queue_account_token_email(token_id)
         for token_id in due.order_by("created_at").values_list("pk", flat=True)[:limit]
     )
+
+
+# Spent/expired account tokens are kept this long for support and auditing.
+ACCOUNT_TOKEN_RETENTION = timedelta(days=30)
+
+
+@shared_task
+def purge_expired_auth_tokens():
+    """Delete expired JWT records and old account tokens (audit BUG-10).
+
+    Without this, the simplejwt outstanding/blacklist tables and AccountToken
+    rows grow with every login and email forever.
+    """
+    from rest_framework_simplejwt.token_blacklist.models import OutstandingToken
+
+    now = timezone.now()
+    # BlacklistedToken rows cascade with their OutstandingToken.
+    jwt_deleted, _ = OutstandingToken.objects.filter(expires_at__lte=now).delete()
+    account_deleted, _ = AccountToken.objects.filter(
+        expires_at__lte=now - ACCOUNT_TOKEN_RETENTION
+    ).delete()
+    return {"jwt": jwt_deleted, "account_tokens": account_deleted}

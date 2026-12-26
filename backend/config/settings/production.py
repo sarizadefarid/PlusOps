@@ -39,17 +39,51 @@ for celery_url_name in ("CELERY_BROKER_URL", "CELERY_RESULT_BACKEND"):
             f"{celery_url_name} must be configured with a Redis URL in production."
         )
 
-# The database cache is shared by all application workers and makes DRF's
-# throttles effective across processes. Create the table once with:
-#   python manage.py createcachetable
-CACHES = {
-    "default": {
-        "BACKEND": "django.core.cache.backends.db.DatabaseCache",
-        "LOCATION": env("CACHE_TABLE", default="django_cache"),  # noqa: F405
-        "TIMEOUT": 300,
-        "OPTIONS": {"MAX_ENTRIES": 100_000},
+# The cache is shared by all application workers and makes DRF throttles
+# effective across processes. Redis is the default (INF-27); without CACHE_URL
+# the database cache is used (create its table with `manage.py createcachetable`,
+# which the web entrypoint runs on start).
+CACHE_URL = env("CACHE_URL", default="")  # noqa: F405
+if CACHE_URL:
+    if not CACHE_URL.startswith(("redis://", "rediss://")):
+        raise ImproperlyConfigured("CACHE_URL must be a redis:// or rediss:// URL.")
+    CACHES = {
+        "default": {
+            "BACKEND": "django.core.cache.backends.redis.RedisCache",
+            "LOCATION": CACHE_URL,
+            "TIMEOUT": 300,
+            "KEY_PREFIX": "plusops",
+        }
     }
-}
+else:
+    CACHES = {
+        "default": {
+            "BACKEND": "django.core.cache.backends.db.DatabaseCache",
+            "LOCATION": env("CACHE_TABLE", default="django_cache"),  # noqa: F405
+            "TIMEOUT": 300,
+            "OPTIONS": {"MAX_ENTRIES": 100_000},
+        }
+    }
+
+# The OpenAPI schema and Swagger UI are for staff only in production unless
+# explicitly published (INF-29).
+if not env.bool("API_DOCS_PUBLIC", default=False):  # noqa: F405
+    SPECTACULAR_SETTINGS = {  # noqa: F405
+        **SPECTACULAR_SETTINGS,  # noqa: F405
+        "SERVE_PERMISSIONS": ["rest_framework.permissions.IsAdminUser"],
+    }
+
+# Optional error monitoring (INF-30): enabled only when SENTRY_DSN is set.
+SENTRY_DSN = env("SENTRY_DSN", default="")  # noqa: F405
+if SENTRY_DSN:
+    import sentry_sdk
+
+    sentry_sdk.init(
+        dsn=SENTRY_DSN,
+        environment=env("SENTRY_ENVIRONMENT", default="production"),  # noqa: F405
+        traces_sample_rate=env.float("SENTRY_TRACES_SAMPLE_RATE", default=0.0),  # noqa: F405
+        send_default_pii=False,
+    )
 
 SECURE_SSL_REDIRECT = env.bool("SECURE_SSL_REDIRECT", default=True)  # noqa: F405
 # Container health checks call Gunicorn directly over the internal network.
@@ -69,6 +103,14 @@ X_FRAME_OPTIONS = "DENY"
 # headers and sets X-Forwarded-Proto itself.
 if env.bool("TRUST_PROXY_SSL_HEADER", default=False):  # noqa: F405
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+
+# Number of trusted proxies that append to X-Forwarded-For (Nginx alone: 1).
+# DRF throttles read the client IP that many entries from the right, so
+# client-supplied X-Forwarded-For values cannot spoof or dodge rate limits.
+TRUSTED_PROXY_COUNT = env.int("TRUSTED_PROXY_COUNT", default=1)  # noqa: F405
+if TRUSTED_PROXY_COUNT < 0:
+    raise ImproperlyConfigured("TRUSTED_PROXY_COUNT must be 0 or greater.")
+REST_FRAMEWORK = {**REST_FRAMEWORK, "NUM_PROXIES": TRUSTED_PROXY_COUNT}  # noqa: F405
 
 if EMAIL_BACKEND == "django.core.mail.backends.console.EmailBackend":  # noqa: F405
     raise ImproperlyConfigured(

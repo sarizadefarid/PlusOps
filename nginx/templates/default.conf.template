@@ -17,6 +17,20 @@ map "${NGINX_HTTPS_PORT}" $plusops_https_port_suffix {
     default ":${NGINX_HTTPS_PORT}";
 }
 
+# Edge rate limits per client IP (INF low): a coarse first line in front of
+# the per-endpoint DRF throttles. Credential endpoints (API login/refresh and
+# the Django admin login form) get a much tighter bucket.
+limit_req_zone $binary_remote_addr zone=plusops_api:10m rate=20r/s;
+limit_req_zone $binary_remote_addr zone=plusops_auth:10m rate=10r/m;
+limit_req_status 429;
+
+gzip on;
+gzip_comp_level 5;
+gzip_min_length 1024;
+gzip_proxied any;
+gzip_vary on;
+gzip_types application/json application/javascript text/css text/plain image/svg+xml;
+
 upstream plusops_backend {
     zone plusops_backend 64k;
     server backend:8000 resolve;
@@ -76,20 +90,47 @@ server {
         add_header X-Content-Type-Options "nosniff";
     }
 
+    # Uploaded media is not served publicly: nothing uses it yet, and files
+    # must go through an authenticated Django view when something does.
     location /media/ {
-        alias /var/www/media/;
-        add_header X-Content-Type-Options "nosniff";
+        return 404;
     }
 
-    location / {
+    # API and admin login endpoints: strict per-IP limit.
+    location ~ ^/(api/accounts/(login|token/refresh|register|password-reset)/|.+/login/$) {
+        limit_req zone=plusops_auth burst=10 nodelay;
         proxy_pass http://plusops_backend;
         proxy_http_version 1.1;
         proxy_set_header Connection "";
 
-        # Overwrite (never forward) client-supplied forwarding headers.
+        # Overwrite client-supplied forwarding headers. X-Forwarded-For is
+        # appended to, not replaced: Django reads the client IP from the right
+        # (TRUSTED_PROXY_COUNT), so entries a client prepends are ignored.
         proxy_set_header Host              $host;
         proxy_set_header X-Real-IP         $remote_addr;
-        proxy_set_header X-Forwarded-For   $remote_addr;
+        proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header X-Forwarded-Host  $host;
+        proxy_set_header X-Forwarded-Port  ${NGINX_HTTPS_PORT};
+
+        proxy_connect_timeout 5s;
+        proxy_read_timeout    75s;
+        proxy_send_timeout    75s;
+        proxy_redirect off;
+    }
+
+    location / {
+        limit_req zone=plusops_api burst=40 nodelay;
+        proxy_pass http://plusops_backend;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+
+        # Overwrite client-supplied forwarding headers. X-Forwarded-For is
+        # appended to, not replaced: Django reads the client IP from the right
+        # (TRUSTED_PROXY_COUNT), so entries a client prepends are ignored.
+        proxy_set_header Host              $host;
+        proxy_set_header X-Real-IP         $remote_addr;
+        proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto https;
         proxy_set_header X-Forwarded-Host  $host;
         proxy_set_header X-Forwarded-Port  ${NGINX_HTTPS_PORT};

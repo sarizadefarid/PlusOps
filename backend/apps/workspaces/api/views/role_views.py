@@ -1,12 +1,11 @@
 from rest_framework import status
-from rest_framework.exceptions import NotFound
 from rest_framework.response import Response
 
 from apps.workspaces.api.serializers import (
     AssignPermissionsSerializer, PermissionSerializer, RoleCreateSerializer,
     RoleSerializer, RoleUpdateSerializer,
 )
-from apps.workspaces.selectors.role_selectors import get_role_by_id, get_role_permissions, get_workspace_roles
+from apps.workspaces.selectors.role_selectors import get_workspace_roles
 from apps.workspaces.services import role_service
 from .base import WorkspaceAPIView
 
@@ -45,7 +44,9 @@ class WorkspaceRolePermissionsView(WorkspaceAPIView):
     permission_map = {"get": "role.read", "put": "role.update"}
     def get(self, request, workspace_id, role_id):
         workspace = self.get_workspace(workspace_id)
-        permissions = get_role_permissions(workspace=workspace, actor=request.user, role_id=role_id)
+        # The service authorizes role.read and scopes the role lookup to this
+        # workspace (built-in roles plus this workspace's custom roles).
+        permissions = role_service.get_role_permissions(workspace=workspace, actor=request.user, role_id=role_id)
         return Response(PermissionSerializer(permissions, many=True).data)
 
     def put(self, request, workspace_id, role_id):

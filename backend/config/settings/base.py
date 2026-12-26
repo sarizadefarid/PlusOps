@@ -214,5 +214,8 @@ SPECTACULAR_SETTINGS = {
 }
 
 
+# Non-default admin path makes automated admin login probing less trivial.
+ADMIN_URL = env("ADMIN_URL", default="admin/")
+
 # Default primary key
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"

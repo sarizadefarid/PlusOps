@@ -1,4 +1,5 @@
 import hashlib
+import secrets
 from datetime import timedelta
 from decimal import Decimal
 from functools import partial
@@ -24,6 +25,9 @@ MAX_WINDOW_MINUTES = 7 * 24 * 60
 MAX_SAMPLE = 1_000_000
 MIN_EVALUATION_INTERVAL = timedelta(seconds=10)
 MAX_DELIVERY_ATTEMPTS = 5
+# SEC-08: each email channel holds exactly one address, and a workspace may hold
+# at most this many active email channels, which bounds outbound recipients.
+MAX_ACTIVE_EMAIL_CHANNELS_PER_WORKSPACE = 10
 EVENT_RULE_TYPES = (AlertRule.Type.CRITICAL_ISSUE, AlertRule.Type.ISSUE_REOPENED)
 WINDOW_RULE_TYPES = (
     AlertRule.Type.ERROR_RATE,
@@ -301,13 +305,45 @@ def _channel_values(*, channel_type, email="", webhook_url=""):
     return email, webhook_url
 
 
+def _check_email_channel_quota(*, workspace, exclude_pk=None):
+    # Lock the workspace row so two concurrent creates cannot both pass the cap.
+    Workspace.objects.select_for_update().filter(pk=workspace.pk).first()
+    active = NotificationChannel.objects.filter(
+        workspace=workspace, channel_type=NotificationChannel.Type.EMAIL, active=True
+    )
+    if exclude_pk is not None:
+        active = active.exclude(pk=exclude_pk)
+    if active.count() >= MAX_ACTIVE_EMAIL_CHANNELS_PER_WORKSPACE:
+        raise ValidationError(
+            {
+                "email": (
+                    "A workspace can have at most "
+                    f"{MAX_ACTIVE_EMAIL_CHANNELS_PER_WORKSPACE} active email channels."
+                )
+            }
+        )
+
+
+def generate_webhook_secret():
+    return f"whsec_{secrets.token_urlsafe(32)}"
+
+
 @transaction.atomic
 def create_channel(*, workspace, actor, name, channel_type, email="", webhook_url=""):
+    """Create a channel. For a webhook channel the generated signing secret is
+    exposed once, as channel.signing_secret on the returned instance."""
     _authorize(
         workspace=workspace, actor=actor, permission="notification_channel.manage"
     )
     email, webhook_url = _channel_values(
         channel_type=channel_type, email=email, webhook_url=webhook_url
+    )
+    if channel_type == NotificationChannel.Type.EMAIL:
+        _check_email_channel_quota(workspace=workspace)
+    signing_secret = (
+        generate_webhook_secret()
+        if channel_type == NotificationChannel.Type.WEBHOOK
+        else ""
     )
     channel = NotificationChannel.objects.create(
         workspace=workspace,
@@ -316,7 +352,9 @@ def create_channel(*, workspace, actor, name, channel_type, email="", webhook_ur
         channel_type=channel_type,
         email=email,
         webhook_url=webhook_url,
+        webhook_secret=signing_secret,
     )
+    channel.signing_secret = signing_secret
     _audit(
         workspace=workspace,
         actor=actor,
@@ -350,6 +388,12 @@ def update_channel(*, channel, actor, **changes):
     email, webhook_url = _channel_values(
         channel_type=channel.channel_type, email=email, webhook_url=webhook_url
     )
+    if (
+        channel.channel_type == NotificationChannel.Type.EMAIL
+        and changes.get("active") is True
+        and not channel.active
+    ):
+        _check_email_channel_quota(workspace=channel.workspace, exclude_pk=channel.pk)
     if "name" in changes:
         channel.name = changes["name"].strip()
     channel.email, channel.webhook_url = email, webhook_url
@@ -364,6 +408,38 @@ def update_channel(*, channel, actor, **changes):
         metadata={"fields": sorted(changes), "channel_type": channel.channel_type},
     )
     return channel
+
+
+@transaction.atomic
+def rotate_webhook_secret(*, channel, actor):
+    """Issue a new signing secret for a webhook channel; the old one stops
+    working at once. Returns (channel, secret). The secret is stored only
+    encrypted and is never returned again."""
+    channel = (
+        NotificationChannel.objects.select_for_update().filter(pk=channel.pk).first()
+    )
+    if channel is None:
+        raise NotFound("Notification channel not found.")
+    _authorize(
+        workspace=channel.workspace,
+        actor=actor,
+        permission="notification_channel.manage",
+    )
+    if channel.channel_type != NotificationChannel.Type.WEBHOOK:
+        raise ValidationError(
+            {"channel": "Only webhook channels have a signing secret."}
+        )
+    secret = generate_webhook_secret()
+    channel.webhook_secret = secret
+    channel.save()
+    _audit(
+        workspace=channel.workspace,
+        actor=actor,
+        action="notification_channel.secret_rotated",
+        target=channel,
+        metadata={"channel_type": channel.channel_type},
+    )
+    return channel, secret
 
 
 @transaction.atomic
@@ -387,6 +463,18 @@ def _schedule_delivery(delivery_id):
     queue_alert_delivery(delivery_id)
 
 
+def _locked_firing_instance(*, rule, deduplication_key):
+    return (
+        AlertInstance.objects.select_for_update()
+        .filter(
+            rule=rule,
+            deduplication_key=deduplication_key,
+            status=AlertInstance.Status.FIRING,
+        )
+        .first()
+    )
+
+
 def _trigger(*, rule, deduplication_key, trigger_value=None, context=None):
     rule = (
         AlertRule.objects.select_for_update()
@@ -396,15 +484,7 @@ def _trigger(*, rule, deduplication_key, trigger_value=None, context=None):
     if rule is None:
         return None, False
     now = timezone.now()
-    instance = (
-        AlertInstance.objects.select_for_update()
-        .filter(
-            rule=rule,
-            deduplication_key=deduplication_key,
-            status=AlertInstance.Status.FIRING,
-        )
-        .first()
-    )
+    instance = _locked_firing_instance(rule=rule, deduplication_key=deduplication_key)
     if instance is not None:
         instance.last_evaluated_at = now
         instance.trigger_value = trigger_value
@@ -430,13 +510,16 @@ def _trigger(*, rule, deduplication_key, trigger_value=None, context=None):
     ):
         return None, False
     try:
-        instance = AlertInstance.objects.create(
-            rule=rule,
-            deduplication_key=deduplication_key,
-            last_evaluated_at=now,
-            trigger_value=trigger_value,
-            context=context or {},
-        )
+        # Savepoint: a concurrent FIRING insert raises IntegrityError; without it
+        # the caller's transaction would be unusable for the lookup below.
+        with transaction.atomic():
+            instance = AlertInstance.objects.create(
+                rule=rule,
+                deduplication_key=deduplication_key,
+                last_evaluated_at=now,
+                trigger_value=trigger_value,
+                context=context or {},
+            )
     except IntegrityError:
         instance = AlertInstance.objects.filter(
             rule=rule,
@@ -526,7 +609,9 @@ def evaluate_rule(*, rule, now=None):
         project_id=rule.project_id,
         environment_id=rule.environment_id,
     )
-    events = events.filter(occurred_at__gte=start, occurred_at__lt=now)
+    # Windows use the server-side receipt time: client-supplied occurred_at can be
+    # late (offline SDK buffers) or clock-skewed, and such events must still count.
+    events = events.filter(received_at__gte=start, received_at__lt=now)
     scope_key = "scope"
     if rule.rule_type == AlertRule.Type.ERROR_RATE:
         totals = events.aggregate(

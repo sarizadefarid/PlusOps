@@ -1,76 +1,183 @@
-import { useState } from "react";
+import { cloneElement, isValidElement, useId, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Activity, ArrowLeft, Eye, EyeOff } from "lucide-react";
 import { useAuth } from "@/app/providers/auth-provider";
-import { Button } from "@/components/ui/button";
+import { Button, buttonStyles } from "@/components/ui/button";
+import { authApi } from "@/services/api/auth";
+import { normalizeApiError } from "@/services/api/errors";
+import { cn, postLoginPath } from "@/lib/utils";
 
-type Mode = "login" | "register" | "forgot";
-type FormValues = { email: string; password?: string; name?: string };
+type Mode = "login" | "register" | "forgot" | "reset" | "verify";
+type FormValues = {
+  email: string;
+  password: string;
+  passwordConfirm: string;
+  token: string;
+};
+/** Router state passed between auth pages. Never contains tokens or passwords. */
+type AuthLocationState = { from?: string; email?: string; notice?: string } | null;
 
-function AuthPage({ mode }: { mode: Mode }) {
-  const [visible, setVisible] = useState(false);
-  const [submitted, setSubmitted] = useState(false);
-  const { signIn, register } = useAuth();
-  const navigate = useNavigate();
-  const location = useLocation();
-  const schema = z
+const copy: Record<Mode, { heading: string; subtitle: string; submit: string }> = {
+  login: {
+    heading: "Welcome back",
+    subtitle: "Sign in to your PlusOps workspace.",
+    submit: "Sign in",
+  },
+  register: {
+    heading: "Create your account",
+    subtitle: "Start monitoring your applications in minutes.",
+    submit: "Create account",
+  },
+  forgot: {
+    heading: "Reset your password",
+    subtitle: "Enter your account email and we’ll send reset instructions.",
+    submit: "Send reset link",
+  },
+  reset: {
+    heading: "Choose a new password",
+    subtitle: "Enter the reset token from the email we sent you and a new password.",
+    submit: "Reset password",
+  },
+  verify: {
+    heading: "Verify your email",
+    subtitle: "Enter the verification token from the email we sent you.",
+    submit: "Verify email",
+  },
+};
+
+const fieldsByMode: Record<Mode, (keyof FormValues)[]> = {
+  login: ["email", "password"],
+  register: ["email", "password", "passwordConfirm"],
+  forgot: ["email"],
+  reset: ["email", "token", "password", "passwordConfirm"],
+  verify: ["email", "token"],
+};
+
+/** Backend field names → form fields. */
+const backendFields: Record<string, keyof FormValues> = {
+  email: "email",
+  password: "password",
+  new_password: "password",
+  password_confirm: "passwordConfirm",
+  token: "token",
+};
+
+function schemaFor(mode: Mode) {
+  return z
     .object({
       email: z.email("Enter a valid email address"),
-      password: z.string().optional(),
-      name: z.string().optional(),
+      password: z.string(),
+      passwordConfirm: z.string(),
+      token: z.string(),
     })
     .superRefine((values, context) => {
-      if (mode !== "forgot" && (!values.password || values.password.length < 8))
-        context.addIssue({
-          code: "custom",
-          path: ["password"],
-          message: "Use at least 8 characters",
-        });
-      if (
-        mode === "register" &&
-        (!values.name || values.name.trim().length < 2)
-      )
-        context.addIssue({
-          code: "custom",
-          path: ["name"],
-          message: "Enter your name",
-        });
+      const fields = fieldsByMode[mode];
+      if (mode === "login" && !values.password)
+        context.addIssue({ code: "custom", path: ["password"], message: "Enter your password" });
+      if (fields.includes("passwordConfirm")) {
+        if (values.password.length < 8)
+          context.addIssue({ code: "custom", path: ["password"], message: "Use at least 8 characters" });
+        if (values.password !== values.passwordConfirm)
+          context.addIssue({ code: "custom", path: ["passwordConfirm"], message: "Passwords do not match" });
+      }
+      if (fields.includes("token") && !values.token.trim())
+        context.addIssue({ code: "custom", path: ["token"], message: "Paste the token from the email" });
     });
+}
+
+function AuthPage({ mode }: { mode: Mode }) {
+  // Remount on every navigation so form state and notices never leak between auth pages.
+  const location = useLocation();
+  return <AuthForm key={location.key} mode={mode} />;
+}
+
+function AuthForm({ mode }: { mode: Mode }) {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const state = location.state as AuthLocationState;
+  const { signIn, register } = useAuth();
+  const [visible, setVisible] = useState(false);
+  const [submitted, setSubmitted] = useState(false);
+  const [notice, setNotice] = useState<string | null>(state?.notice ?? null);
+  const [formError, setFormError] = useState<string | null>(null);
+  // Login 400 = bad credentials or unverified account (backend does not say which).
+  const [loginRejected, setLoginRejected] = useState(false);
+  const [resending, setResending] = useState(false);
+  const fields = fieldsByMode[mode];
   const {
     register: field,
     handleSubmit,
+    setError,
+    getValues,
+    trigger,
     formState: { errors, isSubmitting },
   } = useForm<FormValues>({
-    resolver: zodResolver(schema),
-    defaultValues: { name: "", email: "", password: "" },
+    resolver: zodResolver(schemaFor(mode)),
+    defaultValues: { email: state?.email ?? "", password: "", passwordConfirm: "", token: "" },
   });
-  const onSubmit = handleSubmit(async (values) => {
-    if (mode === "forgot") {
-      setSubmitted(true);
-      return;
+
+  /** Shows backend errors next to their fields; anything else goes in the form banner. */
+  function showError(error: unknown) {
+    const apiError = normalizeApiError(error);
+    setLoginRejected(mode === "login" && apiError.status === 400);
+    const unmapped: string[] = [];
+    for (const [name, messages] of Object.entries(apiError.fieldErrors)) {
+      const target = backendFields[name];
+      if (target && fields.includes(target)) setError(target, { message: messages.join(" ") });
+      else unmapped.push(...messages);
     }
-    if (mode === "register")
-      await register({
-        name: values.name!,
-        email: values.email,
-        password: values.password!,
-      });
-    else if (mode === "login")
-      await signIn({ email: values.email, password: values.password! });
-    navigate(
-      (location.state as { from?: string } | null)?.from ?? "/dashboard",
-      { replace: true },
-    );
+    const hasFieldErrors = Object.keys(apiError.fieldErrors).length > 0;
+    setFormError(unmapped.length ? unmapped.join(" ") : hasFieldErrors ? null : apiError.message);
+  }
+
+  const onSubmit = handleSubmit(async ({ email, password, passwordConfirm, token }) => {
+    setFormError(null);
+    setNotice(null);
+    try {
+      if (mode === "login") {
+        await signIn({ email, password });
+        navigate(postLoginPath(state), { replace: true });
+      } else if (mode === "register") {
+        const result = await register({ email, password, passwordConfirm });
+        // The account stays inactive until verified: no sign-in here.
+        navigate("/verify-email", { state: { email: result.user.email, notice: result.message } });
+      } else if (mode === "verify") {
+        const result = await authApi.verifyEmail(email, token.trim());
+        navigate("/login", { state: { email, notice: result.message } });
+      } else if (mode === "forgot") {
+        // Same generic response whether or not the account exists.
+        const result = await authApi.requestPasswordReset(email);
+        setNotice(result.message);
+        setSubmitted(true);
+      } else {
+        const result = await authApi.confirmPasswordReset(email, token.trim(), password);
+        navigate("/login", { state: { email, notice: result.message } });
+      }
+    } catch (error) {
+      showError(error);
+    }
   });
-  const heading =
-    mode === "login"
-      ? "Welcome back"
-      : mode === "register"
-        ? "Create your workspace"
-        : "Reset your password";
+
+  async function resendVerification() {
+    if (!(await trigger("email"))) return;
+    setFormError(null);
+    setNotice(null);
+    setResending(true);
+    try {
+      const result = await authApi.resendVerification(getValues("email"));
+      setNotice(result.message);
+    } catch (error) {
+      showError(error);
+    } finally {
+      setResending(false);
+    }
+  }
+
+  const { heading, subtitle, submit } = copy[mode];
+  const showBack = mode === "forgot" || mode === "reset" || mode === "verify";
   return (
     <div className="grid min-h-screen lg:grid-cols-[1fr_1fr]">
       <aside className="relative hidden flex-col justify-between overflow-hidden border-r border-border bg-[#0c0f12] p-10 lg:flex">
@@ -81,10 +188,6 @@ function AuthPage({ mode }: { mode: Mode }) {
           <span className="text-base font-semibold">PlusOps</span>
         </div>
         <div className="relative z-10 max-w-lg pb-8">
-          <div className="mb-5 flex items-center gap-2 text-xs text-emerald-300">
-            <span className="size-1.5 rounded-full bg-emerald-400" />
-            All systems operational
-          </div>
           <h1 className="text-4xl font-semibold leading-tight tracking-[-.04em]">
             Know what broke.
             <br />
@@ -94,28 +197,22 @@ function AuthPage({ mode }: { mode: Mode }) {
             One clear view of errors, performance, and application health across
             every service you ship.
           </p>
-          <div className="mt-10 rounded-lg border border-border bg-surface/75 p-4">
-            <div className="flex justify-between text-xs text-muted-foreground">
-              <span>Events ingested · last 24h</span>
-              <span className="text-foreground">2.4M</span>
-            </div>
-            <div className="mt-4 flex h-14 items-end gap-1">
-              {[
-                30, 48, 38, 61, 43, 72, 57, 83, 62, 75, 52, 92, 64, 78, 68, 98,
-                70, 84, 63, 90, 72, 100, 77, 88, 70, 95, 74, 82, 65, 91, 78,
-                100,
-              ].map((h, i) => (
-                <span
-                  key={i}
-                  className="flex-1 rounded-t-sm bg-primary/55"
-                  style={{ height: `${h}%` }}
-                />
-              ))}
-            </div>
-          </div>
+          {/* What the product does, not live figures: this page has no data to show. */}
+          <ul className="mt-10 space-y-3 text-sm text-muted-foreground">
+            {[
+              "Errors and events from every environment, grouped into issues",
+              "Alert rules that notify your team by email or webhook",
+              "Workspaces with roles, so each person sees what they need",
+            ].map((item) => (
+              <li key={item} className="flex items-start gap-2.5">
+                <span className="mt-2 size-1.5 shrink-0 rounded-full bg-primary" aria-hidden="true" />
+                {item}
+              </li>
+            ))}
+          </ul>
         </div>
         <div className="relative z-10 text-xs text-muted-foreground">
-          © 2025 PlusOps · Preview environment
+          © {new Date().getFullYear()} PlusOps
         </div>
         <div className="pointer-events-none absolute -right-32 top-1/4 size-[430px] rounded-full border border-white/[.035]" />
         <div className="pointer-events-none absolute -right-20 top-[30%] size-[300px] rounded-full border border-white/[.04]" />
@@ -128,7 +225,7 @@ function AuthPage({ mode }: { mode: Mode }) {
             </span>
             <span className="text-base font-semibold">PlusOps</span>
           </div>
-          {mode === "forgot" && (
+          {showBack && (
             <Link
               to="/login"
               className="mb-7 inline-flex items-center gap-2 text-xs text-muted-foreground hover:text-foreground"
@@ -142,30 +239,59 @@ function AuthPage({ mode }: { mode: Mode }) {
           </h2>
           <p className="mt-2 text-sm text-muted-foreground">
             {submitted
-              ? "If an account exists for that address, reset instructions will arrive shortly."
-              : mode === "login"
-                ? "Sign in to your PlusOps workspace."
-                : mode === "register"
-                  ? "Start monitoring your applications in minutes."
-                  : "Enter your account email and we’ll send reset instructions."}
+              ? (notice ??
+                "If an account exists for that address, reset instructions will arrive shortly.")
+              : subtitle}
           </p>
           {mode === "forgot" && submitted ? (
-            <div className="mt-7">
-              <Button className="w-full" onClick={() => setSubmitted(false)}>
+            <div className="mt-7 space-y-2">
+              <Link
+                to="/reset-password"
+                state={{ email: getValues("email") }}
+                className={cn(buttonStyles(), "w-full")}
+              >
+                I have a reset token
+              </Link>
+              <Button
+                variant="secondary"
+                className="w-full"
+                onClick={() => {
+                  setNotice(null);
+                  setSubmitted(false);
+                }}
+              >
                 Send another link
               </Button>
             </div>
           ) : (
-            <form onSubmit={onSubmit} className="mt-7 space-y-4">
-              {mode === "register" && (
-                <Field label="Full name" error={errors.name?.message}>
-                  <input
-                    autoComplete="name"
-                    {...field("name")}
-                    placeholder="Alex Morgan"
-                    className="form-input"
-                  />
-                </Field>
+            <form onSubmit={onSubmit} className="mt-7 space-y-4" noValidate>
+              {notice && (
+                <p
+                  role="status"
+                  className="rounded-md border border-emerald-400/25 bg-emerald-400/10 px-3 py-2.5 text-xs leading-5 text-emerald-200"
+                >
+                  {notice}
+                </p>
+              )}
+              {formError && (
+                <div
+                  role="alert"
+                  className="rounded-md border border-red-400/25 bg-red-400/10 px-3 py-2.5 text-xs leading-5 text-red-200"
+                >
+                  {formError}
+                  {loginRejected && (
+                    <>
+                      {" "}
+                      <Link
+                        to="/verify-email"
+                        state={{ email: getValues("email") }}
+                        className="underline hover:text-foreground"
+                      >
+                        Verify your email
+                      </Link>
+                    </>
+                  )}
+                </div>
               )}
               <Field label="Email address" error={errors.email?.message}>
                 <input
@@ -176,16 +302,32 @@ function AuthPage({ mode }: { mode: Mode }) {
                   className="form-input"
                 />
               </Field>
-              {mode !== "forgot" && (
-                <Field label="Password" error={errors.password?.message}>
+              {fields.includes("token") && (
+                <Field
+                  label={mode === "verify" ? "Verification token" : "Reset token"}
+                  error={errors.token?.message}
+                >
+                  <input
+                    autoComplete="one-time-code"
+                    spellCheck={false}
+                    {...field("token")}
+                    placeholder="Paste the token from the email"
+                    className="form-input font-mono"
+                  />
+                </Field>
+              )}
+              {fields.includes("password") && (
+                <Field
+                  label={mode === "reset" ? "New password" : "Password"}
+                  error={errors.password?.message}
+                >
                   <div className="relative">
                     <input
                       type={visible ? "text" : "password"}
-                      autoComplete={
-                        mode === "login" ? "current-password" : "new-password"
-                      }
+                      autoComplete={mode === "login" ? "current-password" : "new-password"}
+                      aria-invalid={errors.password ? true : undefined}
                       {...field("password")}
-                      placeholder="At least 8 characters"
+                      placeholder={mode === "login" ? "Your password" : "At least 8 characters"}
                       className="form-input pr-10"
                     />
                     <button
@@ -199,6 +341,17 @@ function AuthPage({ mode }: { mode: Mode }) {
                   </div>
                 </Field>
               )}
+              {fields.includes("passwordConfirm") && (
+                <Field label="Confirm password" error={errors.passwordConfirm?.message}>
+                  <input
+                    type={visible ? "text" : "password"}
+                    autoComplete="new-password"
+                    {...field("passwordConfirm")}
+                    placeholder="Repeat the password"
+                    className="form-input"
+                  />
+                </Field>
+              )}
               {mode === "login" && (
                 <div className="-mt-1 flex justify-end">
                   <Link
@@ -209,24 +362,33 @@ function AuthPage({ mode }: { mode: Mode }) {
                   </Link>
                 </div>
               )}
-              {mode === "login" && (
-                <p className="rounded-md border border-border bg-surface px-3 py-2.5 text-[11px] leading-5 text-muted-foreground">
-                  Preview sign-in: any valid email and password will create a
-                  local demo session. This is not real authentication.
+              <Button type="submit" className="w-full" disabled={isSubmitting || resending}>
+                {isSubmitting ? "Please wait…" : submit}
+              </Button>
+              {mode === "verify" && (
+                <Button
+                  variant="secondary"
+                  className="w-full"
+                  disabled={isSubmitting || resending}
+                  onClick={() => void resendVerification()}
+                >
+                  {resending ? "Sending…" : "Resend verification email"}
+                </Button>
+              )}
+              {mode === "forgot" && (
+                <p className="text-center text-xs text-muted-foreground">
+                  Already have a token?{" "}
+                  <Link
+                    to="/reset-password"
+                    className="text-foreground hover:text-primary"
+                  >
+                    Reset your password
+                  </Link>
                 </p>
               )}
-              <Button type="submit" className="w-full" disabled={isSubmitting}>
-                {isSubmitting
-                  ? "Please wait…"
-                  : mode === "login"
-                    ? "Sign in"
-                    : mode === "register"
-                      ? "Create account"
-                      : "Send reset link"}
-              </Button>
             </form>
           )}
-          {mode !== "forgot" && (
+          {(mode === "login" || mode === "register") && (
             <p className="mt-6 text-center text-xs text-muted-foreground">
               {mode === "login" ? (
                 <>
@@ -251,16 +413,6 @@ function AuthPage({ mode }: { mode: Mode }) {
               )}
             </p>
           )}
-          <p className="mt-10 text-center text-[10px] text-muted-foreground">
-            Protected by PlusOps ·{" "}
-            <Link to="/" className="hover:text-foreground">
-              Privacy
-            </Link>{" "}
-            ·{" "}
-            <Link to="/" className="hover:text-foreground">
-              Terms
-            </Link>
-          </p>
         </div>
       </main>
     </div>
@@ -276,12 +428,25 @@ function Field({
   error?: string;
   children: import("react").ReactNode;
 }) {
+  const errorId = useId();
+  // The field's control is marked invalid and points at its message, so screen
+  // readers announce the error with the field (not only visually).
+  const control =
+    isValidElement<Record<string, unknown>>(children) &&
+    (children.type === "input" || children.type === "select" || children.type === "textarea")
+    ? cloneElement(children, {
+        "aria-invalid": error ? true : undefined,
+        "aria-describedby": error ? errorId : undefined,
+      })
+    : children;
   return (
     <label className="block text-xs font-medium">
       {label}
-      <div className="mt-1.5">{children}</div>
+      <div className="mt-1.5">{control}</div>
       {error && (
-        <span className="mt-1 block text-[11px] text-red-300">{error}</span>
+        <span id={errorId} role="alert" className="mt-1 block text-xs text-red-300">
+          {error}
+        </span>
       )}
     </label>
   );

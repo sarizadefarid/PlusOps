@@ -9,6 +9,7 @@ from apps.issues.api.serializers import (
     IssueFilterSerializer,
     IssueSerializer,
     PrioritySerializer,
+    WorkspaceIssueFilterSerializer,
 )
 from apps.projects.selectors import get_project
 from apps.workspaces.api.views.base import WorkspaceAPIView
@@ -42,6 +43,29 @@ class IssueListView(WorkspaceAPIView):
         filters = serializer.validated_data
         return self.paginate(
             selectors.project_issues(project=project, filters=filters), IssueSerializer
+        )
+
+
+class WorkspaceIssueListView(WorkspaceAPIView):
+    """Issues across every active project of the workspace."""
+
+    permission_map: ClassVar[dict[str, str]] = {"get": "issue.read"}
+
+    def get(self, request, workspace_id):
+        workspace = self.get_workspace(workspace_id)
+        self.authorize(workspace, "issue.read")
+        serializer = WorkspaceIssueFilterSerializer(data=request.query_params)
+        serializer.is_valid(raise_exception=True)
+        filters = dict(serializer.validated_data)
+        project_id = filters.pop("project_id", None)
+        if project_id is not None:
+            project = get_project(workspace=workspace, project_id=project_id)
+            if project is None:
+                raise NotFound("Project not found.")
+            filters["project"] = project
+        return self.paginate(
+            selectors.workspace_issues(workspace=workspace, filters=filters),
+            IssueSerializer,
         )
 
 
