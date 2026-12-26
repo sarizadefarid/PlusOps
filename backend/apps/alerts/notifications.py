@@ -1,8 +1,11 @@
+import hashlib
+import hmac
 import http.client
 import ipaddress
 import json
 import socket
 import ssl
+import time
 from datetime import timedelta
 from urllib.parse import urlsplit
 
@@ -12,7 +15,7 @@ from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 
-from apps.alerts.models import AlertDelivery, AlertInstance
+from apps.alerts.models import AlertDelivery, AlertInstance, NotificationChannel
 
 MAX_DELIVERY_ATTEMPTS = 5
 DELIVERY_TIMEOUT_SECONDS = 5
@@ -65,7 +68,27 @@ class _PinnedHTTPSConnection(http.client.HTTPSConnection):
         self.sock = self._context.wrap_socket(raw, server_hostname=self.host)
 
 
-def _post_webhook(url, payload, *, delivery_id):
+SIGNATURE_HEADER = "X-PlusOps-Signature"
+
+
+def sign_webhook_body(secret, body, *, timestamp=None):
+    """Return the X-PlusOps-Signature header value for a webhook body.
+
+    Format: ``t=<unix seconds>,v1=<hex>``, where v1 is
+    HMAC-SHA256(secret, "<t>." + raw request body). Receivers recompute it over
+    the exact bytes they received, compare in constant time, and reject stale
+    timestamps (e.g. older than 5 minutes) to stop replays.
+    """
+    timestamp = int(timestamp if timestamp is not None else time.time())
+    if isinstance(body, str):
+        body = body.encode("utf-8")
+    digest = hmac.new(
+        secret.encode("utf-8"), f"{timestamp}.".encode("ascii") + body, hashlib.sha256
+    ).hexdigest()
+    return f"t={timestamp},v1={digest}"
+
+
+def _post_webhook(url, payload, *, delivery_id, secret):
     parsed = urlsplit(url)
     if (
         parsed.scheme != "https"
@@ -93,6 +116,7 @@ def _post_webhook(url, payload, *, delivery_id):
                 "Content-Length": str(len(body)),
                 "User-Agent": "PlusOps-Alerts/1.0",
                 "Idempotency-Key": str(delivery_id),
+                SIGNATURE_HEADER: sign_webhook_body(secret, body),
                 "Host": parsed.hostname,
             },
         )
@@ -127,6 +151,28 @@ def _payload(delivery):
     }
 
 
+def _signing_secret(channel):
+    # Channels created before signing existed get a secret on first delivery, so
+    # every webhook is signed; owners obtain it by rotating the secret.
+    secret = channel.webhook_secret
+    if secret:
+        return secret
+    from apps.alerts.services import generate_webhook_secret
+
+    with transaction.atomic():
+        locked = (
+            NotificationChannel.objects.select_for_update().filter(pk=channel.pk).first()
+        )
+        if locked is None:
+            raise DeliveryError("Notification channel no longer exists.")
+        secret = locked.webhook_secret
+        if not secret:
+            secret = generate_webhook_secret()
+            locked.webhook_secret = secret
+            locked.save(update_fields=("webhook_secret_encrypted", "updated_at"))
+    return secret
+
+
 def _deliver(channel, delivery):
     payload = _payload(delivery)
     if channel.channel_type == channel.Type.EMAIL:
@@ -145,7 +191,12 @@ def _deliver(channel, delivery):
             raise DeliveryError("Email backend did not confirm delivery.")
         return
     if channel.channel_type == channel.Type.WEBHOOK:
-        _post_webhook(channel.webhook_url, payload, delivery_id=delivery.pk)
+        _post_webhook(
+            channel.webhook_url,
+            payload,
+            delivery_id=delivery.pk,
+            secret=_signing_secret(channel),
+        )
         return
     raise DeliveryError("Unsupported notification channel type.")
 
@@ -182,9 +233,12 @@ def _claim_delivery(delivery_id):
 
 
 def deliver_delivery(delivery_id):
+    """Attempt one delivery. Returns True when sent, False when the attempt
+    failed, and None when no attempt was made (already sent, exhausted, still
+    in backoff, or leased by another worker)."""
     delivery = _claim_delivery(delivery_id)
     if delivery is None:
-        return False
+        return None
     try:
         if not delivery.channel.active:
             raise DeliveryError("Notification channel is inactive.")

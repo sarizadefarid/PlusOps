@@ -1,9 +1,12 @@
+import uuid
+
 from rest_framework import status
 from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.alerts import selectors, services
+from apps.alerts.api.throttles import AlertChannelThrottle
 from apps.alerts.api.serializers import (
     AlertDeliverySerializer,
     AlertInstanceSerializer,
@@ -51,18 +54,27 @@ class AlertsAPIView(APIView):
         else:
             project = None
             environment = None
+        # Lookups are scoped to the URL's workspace and an unknown ID gets the same
+        # validation error as another tenant's ID, so the response never reveals
+        # whether a foreign UUID exists (SEC-06).
         if project_id is not None:
             from apps.projects.models import Project
-            project = Project.objects.filter(pk=project_id).first()
+            project = Project.objects.filter(pk=project_id, workspace=workspace).first()
             if project is None:
-                raise NotFound("Project not found.")
+                raise ValidationError(
+                    {"project": "Select an active project in this workspace."}
+                )
         elif "project_id" in request.data:
             project = None
         if environment_id is not None:
             from apps.projects.models import Environment
-            environment = Environment.objects.filter(pk=environment_id).first()
+            environment = Environment.objects.filter(
+                pk=environment_id, project__workspace=workspace
+            ).first()
             if environment is None:
-                raise NotFound("Environment not found.")
+                raise ValidationError(
+                    {"environment": "Select an environment from the selected project."}
+                )
         elif "environment_id" in request.data:
             environment = None
         return data, project, environment, channel_ids
@@ -80,6 +92,8 @@ class AlertRuleListCreateView(AlertsAPIView):
 
     def post(self, request, workspace_id=None):
         workspace = self.get_workspace(request, workspace_id)
+        # Membership first: outsiders get the same 404 before any ID lookup.
+        self.authorize(request, workspace, "alert_rule.create")
         serializer = AlertRuleInputSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data, project, environment, channel_ids = self._rule_scope_data(request, workspace)
@@ -110,6 +124,7 @@ class AlertRuleDetailView(AlertsAPIView):
 
     def patch(self, request, rule_id, workspace_id=None):
         workspace = self.get_workspace(request, workspace_id)
+        self.authorize(request, workspace, "alert_rule.update")
         rule = self.get_rule(workspace, rule_id)
         serializer = AlertRuleUpdateSerializer(rule, data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
@@ -128,6 +143,7 @@ class AlertRuleDetailView(AlertsAPIView):
 
     def delete(self, request, rule_id, workspace_id=None):
         workspace = self.get_workspace(request, workspace_id)
+        self.authorize(request, workspace, "alert_rule.read")
         rule = self.get_rule(workspace, rule_id)
         services.delete_rule(rule=rule, actor=request.user)
         return Response(status=status.HTTP_204_NO_CONTENT)
@@ -138,6 +154,7 @@ class AlertRuleActionView(AlertsAPIView):
 
     def post(self, request, rule_id, workspace_id=None):
         workspace = self.get_workspace(request, workspace_id)
+        self.authorize(request, workspace, "alert_rule.read")
         rule = selectors.get_rule(workspace=workspace, rule_id=rule_id)
         if rule is None:
             raise NotFound("Alert rule not found.")
@@ -167,6 +184,10 @@ class AlertInstanceListView(AlertsAPIView):
         queryset = selectors.get_instances(workspace=workspace, status=instance_status)
         rule_id = request.query_params.get("rule_id")
         if rule_id:
+            try:
+                rule_id = uuid.UUID(rule_id)
+            except ValueError:
+                raise ValidationError({"rule_id": "Must be a valid UUID."})
             queryset = queryset.filter(rule_id=rule_id)
         return self.paginate(request, queryset, AlertInstanceSerializer)
 
@@ -192,6 +213,8 @@ class AlertInstanceDeliveriesView(AlertsAPIView):
 
 
 class NotificationChannelListCreateView(AlertsAPIView):
+    throttle_classes = (AlertChannelThrottle,)
+
     def get(self, request, workspace_id=None):
         workspace = self.get_workspace(request, workspace_id)
         self.authorize(request, workspace, "notification_channel.manage")
@@ -199,13 +222,20 @@ class NotificationChannelListCreateView(AlertsAPIView):
 
     def post(self, request, workspace_id=None):
         workspace = self.get_workspace(request, workspace_id)
+        self.authorize(request, workspace, "notification_channel.manage")
         serializer = NotificationChannelInputSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         channel = services.create_channel(workspace=workspace, actor=request.user, **serializer.validated_data)
-        return Response(NotificationChannelSerializer(channel).data, status=status.HTTP_201_CREATED)
+        data = NotificationChannelSerializer(channel).data
+        if channel.signing_secret:
+            # Shown once; only rotation issues a new readable value.
+            data["signing_secret"] = channel.signing_secret
+        return Response(data, status=status.HTTP_201_CREATED)
 
 
 class NotificationChannelDetailView(AlertsAPIView):
+    throttle_classes = (AlertChannelThrottle,)
+
     def get_channel(self, workspace, channel_id):
         channel = selectors.get_channel(workspace=workspace, channel_id=channel_id)
         if channel is None:
@@ -214,6 +244,7 @@ class NotificationChannelDetailView(AlertsAPIView):
 
     def patch(self, request, channel_id, workspace_id=None):
         workspace = self.get_workspace(request, workspace_id)
+        self.authorize(request, workspace, "notification_channel.manage")
         channel = self.get_channel(workspace, channel_id)
         serializer = NotificationChannelUpdateSerializer(data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
@@ -222,6 +253,22 @@ class NotificationChannelDetailView(AlertsAPIView):
 
     def delete(self, request, channel_id, workspace_id=None):
         workspace = self.get_workspace(request, workspace_id)
+        self.authorize(request, workspace, "notification_channel.manage")
         channel = self.get_channel(workspace, channel_id)
         services.disable_channel(channel=channel, actor=request.user)
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class NotificationChannelRotateSecretView(NotificationChannelDetailView):
+    """POST: issue a new webhook signing secret, returned once as signing_secret."""
+
+    http_method_names = ("post", "options")
+
+    def post(self, request, channel_id, workspace_id=None):
+        workspace = self.get_workspace(request, workspace_id)
+        self.authorize(request, workspace, "notification_channel.manage")
+        channel = self.get_channel(workspace, channel_id)
+        channel, secret = services.rotate_webhook_secret(channel=channel, actor=request.user)
+        data = NotificationChannelSerializer(channel).data
+        data["signing_secret"] = secret
+        return Response(data)

@@ -15,10 +15,15 @@ max_requests_jitter = 100
 
 # Heartbeat files on tmpfs avoid stalls on slow container filesystems.
 worker_tmp_dir = "/dev/shm"
+# The default control socket lives under /app, which the unprivileged runtime
+# user cannot write; keep it on tmpfs as well.
+control_socket = "/dev/shm/gunicorn.ctl"
 
-# Gunicorn is reachable only from Nginx on the internal Docker network, which
-# overwrites X-Forwarded-* itself; trust those headers from any peer there.
-forwarded_allow_ips = "*"
+# Peers whose X-Forwarded-* headers Gunicorn trusts. Django reads the scheme
+# itself (TRUST_PROXY_SSL_HEADER) and the client IP via TRUSTED_PROXY_COUNT, so
+# Gunicorn does not need to trust anyone by default; set e.g. the Nginx
+# address or subnet only if a deployment relies on Gunicorn doing it.
+forwarded_allow_ips = os.environ.get("FORWARDED_ALLOW_IPS", "127.0.0.1")
 
 accesslog = "-"
 errorlog = "-"

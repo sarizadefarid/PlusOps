@@ -30,6 +30,8 @@ x-backend: &backend-common
     DB_PORT: "5432"
     CELERY_BROKER_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD is required}@redis:6379/0
     CELERY_RESULT_BACKEND: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD is required}@redis:6379/1
+    # Shared cache for DRF throttles (INF-27); DB 2 keeps it apart from Celery.
+    CACHE_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD is required}@redis:6379/2
   depends_on:
     db:
       condition: service_healthy
@@ -43,7 +45,8 @@ x-backend: &backend-common
 
 services:
   db:
-    image: postgres:18
+    # Pinned by digest for reproducible deploys; bump tag and digest together.
+    image: postgres:18@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
     environment:
       POSTGRES_DB: ${DB_NAME:?DB_NAME is required}
       POSTGRES_USER: ${DB_USER:?DB_USER is required}
@@ -58,18 +61,30 @@ services:
       retries: 5
       start_period: 30s
     stop_grace_period: 60s
+    mem_limit: ${DB_MEM_LIMIT:-1g}
     networks:
       - data
     restart: unless-stopped
     logging: *default-logging
 
   redis:
-    image: redis:8-alpine
+    image: redis:8-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
     environment:
       REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD is required}
       REDISCLI_AUTH: ${REDIS_PASSWORD:?REDIS_PASSWORD is required}
-    # AOF persistence keeps queued Celery messages across restarts.
-    command: ["sh", "-c", "exec redis-server --appendonly yes --appendfsync everysec --requirepass \"$$REDIS_PASSWORD\""]
+    # The password goes into a private config file (not argv, so it is not
+    # visible in process listings). Starting through the image entrypoint
+    # with "redis-server" first lets it fix /data ownership and drop root
+    # privileges to the "redis" user. AOF persistence keeps queued Celery
+    # messages across restarts.
+    command:
+      - sh
+      - -c
+      - |
+        umask 077
+        printf 'requirepass "%s"\n' "$$REDIS_PASSWORD" > /tmp/redis-auth.conf
+        chown redis:redis /tmp/redis-auth.conf
+        exec docker-entrypoint.sh redis-server /tmp/redis-auth.conf --appendonly yes --appendfsync everysec
     volumes:
       - redis_data:/data
     healthcheck:
@@ -78,6 +93,7 @@ services:
       timeout: 5s
       retries: 5
       start_period: 10s
+    mem_limit: ${REDIS_MEM_LIMIT:-512m}
     networks:
       - data
     restart: unless-stopped
@@ -98,6 +114,8 @@ services:
       retries: 3
       start_period: 40s
     stop_grace_period: 40s
+    mem_limit: ${BACKEND_MEM_LIMIT:-1g}
+    cpus: ${BACKEND_CPUS:-1.0}
 
   celery_worker:
     <<: *backend-common
@@ -113,6 +131,8 @@ services:
       timeout: 30s
       retries: 3
       start_period: 60s
+    mem_limit: ${WORKER_MEM_LIMIT:-768m}
+    cpus: ${WORKER_CPUS:-1.0}
 
   celery_beat:
     <<: *backend-common
@@ -129,9 +149,45 @@ services:
     volumes:
       - celerybeat_data:/var/lib/celery/beat
     stop_grace_period: 30s
+    mem_limit: ${BEAT_MEM_LIMIT:-256m}
+    # Beat syncs its schedule file every few minutes while it is alive; a file
+    # untouched for 10 minutes means the scheduler is stuck or dead.
+    healthcheck:
+      test: ["CMD-SHELL", "find /var/lib/celery/beat -name 'celerybeat-schedule*' -mmin -10 | grep -q ."]
+      interval: 120s
+      timeout: 10s
+      retries: 3
+      start_period: 300s
+
+  # Scheduled pg_dump backups (INF-13). Start with:
+  #   docker compose --profile backup up -d backup
+  # Keep BACKUP_DIR outside synced folders (e.g. not OneDrive) and copy it
+  # off-site; see ops/pg-backup.sh.
+  backup:
+    image: postgres:18@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
+    profiles: ["backup"]
+    entrypoint: ["sh", "/ops/pg-backup.sh"]
+    environment:
+      PGHOST: db
+      PGDATABASE: ${DB_NAME:?DB_NAME is required}
+      PGUSER: ${DB_USER:?DB_USER is required}
+      PGPASSWORD: ${DB_PASSWORD:?DB_PASSWORD is required}
+      BACKUP_INTERVAL_SECONDS: ${BACKUP_INTERVAL_SECONDS:-86400}
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-14}
+    volumes:
+      - ./ops/pg-backup.sh:/ops/pg-backup.sh:ro
+      - ${BACKUP_DIR:-./backups}:/backups
+    depends_on:
+      db:
+        condition: service_healthy
+    mem_limit: 256m
+    networks:
+      - data
+    restart: unless-stopped
+    logging: *default-logging
 
   nginx:
-    image: nginx:1.30-alpine
+    image: nginx:1.30-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce
     environment:
       NGINX_SERVER_NAME: ${NGINX_SERVER_NAME:-localhost}
       NGINX_HTTPS_PORT: ${NGINX_HTTPS_PORT:-443}
@@ -147,6 +203,7 @@ services:
     depends_on:
       backend:
         condition: service_healthy
+    mem_limit: ${NGINX_MEM_LIMIT:-256m}
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1/nginx-health"]
       interval: 30s

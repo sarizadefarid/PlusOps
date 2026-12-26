@@ -1,4 +1,5 @@
 from apps.workspaces.models import Membership
+from apps.workspaces.models.role import PERMISSION_CATALOG
 
 
 def get_active_membership(*, workspace, user):
@@ -29,3 +30,14 @@ def get_workspace_owner(*, workspace):
         .select_related("role", "user")
         .first()
     )
+
+
+def get_effective_permissions(*, membership):
+    """The permission codenames require_membership() grants this membership.
+
+    Owners hold every permission (require_membership() skips the role check for
+    them); everyone else holds exactly their role's permissions.
+    """
+    if membership.is_owner:
+        return sorted(PERMISSION_CATALOG)
+    return sorted(membership.role.permissions.values_list("codename", flat=True))

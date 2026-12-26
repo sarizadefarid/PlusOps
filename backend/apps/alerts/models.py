@@ -127,6 +127,9 @@ class NotificationChannel(models.Model):
     email = models.EmailField(blank=True)
     # Never return this value from API serializers; webhook URLs commonly contain secrets.
     webhook_url_encrypted = models.TextField(blank=True)
+    # HMAC-SHA256 signing secret for webhook deliveries (Fernet-encrypted, never
+    # serialized). See apps.alerts.notifications.sign_webhook_body.
+    webhook_secret_encrypted = models.TextField(blank=True)
     active = models.BooleanField(default=True)
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -165,12 +168,27 @@ class NotificationChannel(models.Model):
     def webhook_url(self, value):
         self._pending_webhook_url = value or ""
 
+    @property
+    def webhook_secret(self):
+        from apps.common.crypto import decrypt_secret
+
+        return decrypt_secret(self.webhook_secret_encrypted)
+
+    @webhook_secret.setter
+    def webhook_secret(self, value):
+        self._pending_webhook_secret = value or ""
+
     def save(self, *args, **kwargs):
         from apps.common.crypto import encrypt_secret
 
         if hasattr(self, "_pending_webhook_url"):
             self.webhook_url_encrypted = encrypt_secret(self._pending_webhook_url)
             del self._pending_webhook_url
+        if hasattr(self, "_pending_webhook_secret"):
+            self.webhook_secret_encrypted = encrypt_secret(
+                self._pending_webhook_secret
+            )
+            del self._pending_webhook_secret
         return super().save(*args, **kwargs)
 
 

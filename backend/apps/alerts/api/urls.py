@@ -10,6 +10,7 @@ from apps.alerts.api.views import (
     DisableAlertRuleView,
     NotificationChannelDetailView,
     NotificationChannelListCreateView,
+    NotificationChannelRotateSecretView,
     PauseAlertRuleView,
 )
 
@@ -57,6 +58,11 @@ urlpatterns = [
         "alerts/channels/<uuid:channel_id>/",
         NotificationChannelDetailView.as_view(),
         name="channel-detail",
+    ),
+    path(
+        "alerts/channels/<uuid:channel_id>/rotate-secret/",
+        NotificationChannelRotateSecretView.as_view(),
+        name="channel-rotate-secret",
     ),
     # Nested aliases match the Projects, Events, and Issues workspace-scoped routes.
     path(
@@ -108,5 +114,10 @@ urlpatterns = [
         "workspaces/<uuid:workspace_id>/alerts/channels/<uuid:channel_id>/",
         NotificationChannelDetailView.as_view(),
         name="workspace-channel-detail",
+    ),
+    path(
+        "workspaces/<uuid:workspace_id>/alerts/channels/<uuid:channel_id>/rotate-secret/",
+        NotificationChannelRotateSecretView.as_view(),
+        name="workspace-channel-rotate-secret",
     ),
 ]

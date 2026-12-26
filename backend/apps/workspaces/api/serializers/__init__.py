@@ -10,12 +10,12 @@ from .role_serializers import (
     AssignPermissionsSerializer, PermissionSerializer, RoleCreateSerializer,
     RoleSerializer, RoleUpdateSerializer,
 )
-from .workspace_serializers import WorkspaceCreateSerializer, WorkspaceSerializer
+from .workspace_serializers import WorkspaceCreateSerializer, WorkspaceListQuerySerializer, WorkspaceSerializer
 
 __all__ = [
     "AuditLogSerializer", "AcceptInvitationSerializer", "InvitationCreateSerializer",
     "InvitationRoleSerializer", "InvitationSerializer", "MembershipSerializer",
     "ChangeMemberRoleSerializer", "TransferOwnershipSerializer",
     "AssignPermissionsSerializer", "PermissionSerializer", "RoleCreateSerializer",
-    "RoleSerializer", "RoleUpdateSerializer", "WorkspaceCreateSerializer", "WorkspaceSerializer",
+    "RoleSerializer", "RoleUpdateSerializer", "WorkspaceCreateSerializer", "WorkspaceListQuerySerializer", "WorkspaceSerializer",
 ]

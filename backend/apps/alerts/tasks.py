@@ -1,4 +1,5 @@
 import logging
+import math
 from datetime import timedelta
 
 from celery import shared_task
@@ -48,7 +49,13 @@ def queue_alert_delivery(delivery_id):
 
 @shared_task(bind=True, max_retries=MAX_DELIVERY_ATTEMPTS - 1)
 def deliver_alert_delivery_task(self, delivery_id):
-    deliver_delivery(delivery_id)
+    result = deliver_delivery(delivery_id)
+    if result is None:
+        # No attempt was made: it is sent, exhausted, in backoff, or another
+        # worker holds the lease. Starting a retry chain here would add a second
+        # chain beside the owner's, and those parallel chains are what used to
+        # collapse the backoff schedule.
+        return False
     delivery = AlertDelivery.objects.filter(pk=delivery_id).first()
     if delivery is None:
         return False
@@ -58,10 +65,20 @@ def deliver_alert_delivery_task(self, delivery_id):
         raise RuntimeError(
             f"Alert delivery {delivery_id} exhausted {MAX_DELIVERY_ATTEMPTS} attempts."
         )
-    countdown = 1
-    if delivery.next_attempt_at:
-        countdown = max(1, int((delivery.next_attempt_at - timezone.now()).total_seconds()))
-    raise self.retry(countdown=countdown)
+    # This chain owns the retry: mark it queued until next_attempt_at so the
+    # periodic dispatcher only steps in if the retry message is lost (stale).
+    AlertDelivery.objects.filter(pk=delivery_id).update(
+        task_queued_at=delivery.next_attempt_at
+    )
+    raise self.retry(countdown=_retry_countdown(delivery.next_attempt_at))
+
+
+def _retry_countdown(next_attempt_at):
+    # Round up: waking even a fraction of a second before next_attempt_at makes
+    # _claim_delivery skip the attempt and burn one of Celery's retries.
+    if next_attempt_at is None:
+        return 1
+    return max(1, math.ceil((next_attempt_at - timezone.now()).total_seconds()))
 
 
 @shared_task

@@ -2,6 +2,7 @@ from django.urls import path
 
 from .views import (
     ArchiveProjectView,
+    DeletedProjectListView,
     EnvironmentAPIKeyView,
     EnvironmentDetailView,
     EnvironmentListView,
@@ -20,6 +21,11 @@ urlpatterns = [
         "workspaces/<uuid:workspace_id>/projects/",
         ProjectCollectionView.as_view(),
         name="project-list-create",
+    ),
+    path(
+        "workspaces/<uuid:workspace_id>/projects/deleted/",
+        DeletedProjectListView.as_view(),
+        name="project-deleted-list",
     ),
     path(
         "workspaces/<uuid:workspace_id>/projects/<uuid:project_id>/",

@@ -4,7 +4,8 @@
 #   web (default)  -> scripts/start-web.sh  (collectstatic + Gunicorn)
 #   celery worker  -> celery -A config worker ...
 #   celery beat    -> celery -A config beat ...
-FROM python:3.13-slim
+# Pinned by digest for reproducible builds; bump tag and digest together.
+FROM python:3.13-slim@sha256:608ead88b4be5e5f73e861b3fc7cc07076c9565a907051140a252e4d7be36534
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -21,15 +22,16 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --requirement requirements.txt
 
-# Unprivileged runtime user. Directories that become named volumes are created
-# here so a fresh volume inherits this ownership.
+# Unprivileged runtime user. Application code stays owned by root (read-only
+# for "app"); only the directories that become named volumes are writable, and
+# they are created here so a fresh volume inherits this ownership.
 RUN groupadd --system --gid 10001 app \
-    && useradd --system --uid 10001 --gid app --home-dir /app --no-create-home app \
-    && mkdir -p /app/staticfiles /app/media /var/lib/celery/beat \
-    && chown -R app:app /app /var/lib/celery
+    && useradd --system --uid 10001 --gid app --home-dir /app --no-create-home app
 
-COPY --chown=app:app . .
-RUN chmod 0755 /app/scripts/start-web.sh
+COPY . .
+RUN chmod 0755 /app/scripts/start-web.sh \
+    && mkdir -p /app/staticfiles /app/media /var/lib/celery/beat \
+    && chown app:app /app/staticfiles /app/media /var/lib/celery/beat
 
 USER app
 

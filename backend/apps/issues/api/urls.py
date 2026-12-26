@@ -11,10 +11,16 @@ from .views import (
     ReopenIssueView,
     ResolveIssueView,
     UnignoreIssueView,
+    WorkspaceIssueListView,
 )
 
 app_name = "issues"
 urlpatterns = [
+    path(
+        "workspaces/<uuid:workspace_id>/issues/",
+        WorkspaceIssueListView.as_view(),
+        name="workspace-list",
+    ),
     path(
         "workspaces/<uuid:workspace_id>/projects/<uuid:project_id>/issues/",
         IssueListView.as_view(),

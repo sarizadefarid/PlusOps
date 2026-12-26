@@ -1,0 +1,10 @@
+{% autoescape off %}{{ heading }}
+
+{{ intro }}
+
+{{ action_label }}: {{ action_url }}
+
+If the link does not work, use this {{ token_label }} token in the PlusOps API: {{ token }}
+
+{{ footer }}
+{% endautoescape %}

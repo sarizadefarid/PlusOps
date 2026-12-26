@@ -10,6 +10,7 @@ from apps.projects.api.serializers import (
     APIKeyMetadataSerializer,
     EnvironmentSerializer,
     ProjectCreateSerializer,
+    ProjectListQuerySerializer,
     ProjectSerializer,
     ProjectUpdateSerializer,
 )
@@ -28,8 +29,12 @@ class ProjectCollectionView(WorkspaceAPIView):
         include_archived = (
             request.query_params.get("include_archived", "false").lower() == "true"
         )
+        query = ProjectListQuerySerializer(data=request.query_params)
+        query.is_valid(raise_exception=True)
         queryset = selectors.get_workspace_projects(
-            workspace=workspace, include_archived=include_archived
+            workspace=workspace,
+            include_archived=include_archived,
+            search=query.validated_data.get("search"),
         )
         return self.paginate(queryset, ProjectSerializer)
 
@@ -51,6 +56,26 @@ class ProjectCollectionView(WorkspaceAPIView):
             },
             status=status.HTTP_201_CREATED,
         )
+
+
+class DeletedProjectListView(WorkspaceAPIView):
+    """Soft-deleted projects. Deleting and restoring both need workspace.update,
+    so listing the deleted ones needs the same permission."""
+
+    permission_map: ClassVar[dict[str, str]] = {"get": "workspace.update"}
+    # Listing is a read, so it stays available on a suspended workspace;
+    # restoring is still rejected there by the service.
+    allow_suspended = True
+
+    def get(self, request, workspace_id):
+        workspace = self.get_workspace(workspace_id)
+        self.authorize(workspace, "workspace.update", allow_suspended=True)
+        query = ProjectListQuerySerializer(data=request.query_params)
+        query.is_valid(raise_exception=True)
+        queryset = selectors.get_deleted_workspace_projects(
+            workspace=workspace, search=query.validated_data.get("search")
+        )
+        return self.paginate(queryset, ProjectSerializer)
 
 
 class ProjectDetailView(WorkspaceAPIView):

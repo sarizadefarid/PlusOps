@@ -88,3 +88,11 @@ class EventFilterSerializer(serializers.Serializer):
                     {"date_range": "Event queries cannot span more than 366 days."}
                 )
         return attrs
+
+
+class WorkspaceEventFilterSerializer(EventFilterSerializer):
+    """Filters for the workspace-wide event list: every project filter plus an
+    optional project narrowing. The view resolves project_id inside the URL's
+    workspace, so a foreign project ID is a 404, never a data leak."""
+
+    project_id = serializers.UUIDField(required=False)

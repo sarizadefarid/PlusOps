@@ -4,6 +4,7 @@ from .views import (
     AcceptInvitationView,
     ActivateWorkspaceView,
     ArchiveWorkspaceView,
+    ArchivedWorkspaceListView,
     ChangeInvitationRoleView,
     ChangeMemberRoleView,
     LeaveWorkspaceView,
@@ -12,6 +13,7 @@ from .views import (
     ResendInvitationView,
     SuspendWorkspaceView,
     TransferOwnershipView,
+    WorkspaceAccessView,
     WorkspaceAuditLogListView,
     WorkspaceCollectionView,
     WorkspaceDetailView,
@@ -28,10 +30,18 @@ app_name = "workspaces"
 urlpatterns = [
     path("", WorkspaceCollectionView.as_view(), name="workspace-list-create"),
     path(
+        "archived/", ArchivedWorkspaceListView.as_view(), name="workspace-archived-list"
+    ),
+    path(
         "invitations/accept/", AcceptInvitationView.as_view(), name="invitation-accept"
     ),
     path(
         "<uuid:workspace_id>/", WorkspaceDetailView.as_view(), name="workspace-detail"
+    ),
+    path(
+        "<uuid:workspace_id>/access/",
+        WorkspaceAccessView.as_view(),
+        name="workspace-access",
     ),
     path(
         "<uuid:workspace_id>/archive/",

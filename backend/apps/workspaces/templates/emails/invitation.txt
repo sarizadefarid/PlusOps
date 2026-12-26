@@ -1,0 +1,13 @@
+{% autoescape off %}{{ heading }}
+
+{{ intro }}
+
+{{ action_label }}: {{ action_url }}
+
+Sign in or create an account with this email address ({{ recipient }}) to accept.
+If the link does not work, submit this token to POST {{ accept_api_path }} as an authenticated user:
+
+{"token": "{{ token }}"}
+
+{{ footer }}
+{% endautoescape %}

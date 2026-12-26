@@ -6,7 +6,7 @@ from datetime import timedelta
 from django.conf import settings
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 from rest_framework_simplejwt.tokens import RefreshToken
@@ -32,8 +32,28 @@ def _create_account_token(*, user: User, purpose: str, lifetime: timedelta) -> A
     )
 
 
+def register_user(*, email: str, password: str) -> User | None:
+    """Create an inactive account and email a verification token.
+
+    Returns None when the address is already registered, so the caller can
+    answer exactly as for a new account (no account enumeration, SEC-05). An
+    unverified existing account simply gets a fresh verification email. A
+    concurrent duplicate registration lands on the unique constraint and is
+    treated the same way instead of failing with a 500 (BUG-07).
+    """
+    email = email.strip().lower()
+    if User.objects.filter(email__iexact=email).exists():
+        resend_verification(email=email)
+        return None
+    try:
+        return _create_unverified_user(email=email, password=password)
+    except IntegrityError:
+        resend_verification(email=email)
+        return None
+
+
 @transaction.atomic
-def register_user(*, email: str, password: str) -> User:
+def _create_unverified_user(*, email: str, password: str) -> User:
     user = User.objects.create_user(email=email, password=password, is_active=False)
     token = _create_account_token(
         user=user,

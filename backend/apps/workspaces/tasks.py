@@ -3,11 +3,11 @@ from datetime import timedelta
 
 from celery import shared_task
 from django.conf import settings
-from django.core.mail import send_mail
 from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 
+from apps.accounts.emails import frontend_link, send_templated_email
 from apps.common.crypto import decrypt_secret
 from apps.workspaces.models import Invitation
 
@@ -116,20 +116,22 @@ def send_invitation_email_task(self, invitation_id):
         "INVITATION_ACCEPT_API_PATH",
         "/api/v1/workspaces/invitations/accept/",
     )
-    message = (
-        f"{inviter_email} invited you to join {workspace_name}.\n\n"
-        "Sign in or create an account using this email address, then submit the token "
-        f"to POST {accept_path} as an authenticated user:\n\n"
-        f'{{"token": "{raw_token}"}}\n\n'
-        "This invitation expires in 7 days."
-    )
     try:
-        sent = send_mail(
-            f"Invitation to join {workspace_name}",
-            message,
-            settings.DEFAULT_FROM_EMAIL,
-            [recipient],
-            fail_silently=False,
+        sent = send_templated_email(
+            subject=f"Invitation to join {workspace_name}",
+            recipient=recipient,
+            text_template="emails/invitation.txt",
+            html_template="emails/_layout.html",
+            context={
+                "heading": f"Join {workspace_name} on PlusOps",
+                "intro": f"{inviter_email} invited you to join the {workspace_name} workspace.",
+                "action_label": "Accept invitation",
+                "action_url": frontend_link("/invitations/accept", token=raw_token),
+                "footer": "This invitation expires in 7 days. If you were not expecting it, you can ignore this email.",
+                "recipient": recipient,
+                "accept_api_path": accept_path,
+                "token": raw_token,
+            },
         )
         if sent != 1:
             raise RuntimeError("Email backend did not confirm delivery.")

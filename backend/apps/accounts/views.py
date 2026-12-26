@@ -3,11 +3,18 @@ from drf_spectacular.utils import OpenApiResponse, extend_schema
 from rest_framework import status
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
-from rest_framework.throttling import AnonRateThrottle
 from rest_framework.views import APIView
 from rest_framework_simplejwt.views import TokenRefreshView
 
 from . import services
+from .throttles import (
+    LoginEmailThrottle,
+    LoginThrottle,
+    PasswordChangeThrottle,
+    SensitiveEmailThrottle,
+    SensitiveThrottle,
+    TokenRefreshThrottle,
+)
 from .serializers import (
     ChangePasswordSerializer,
     EmailSerializer,
@@ -23,35 +30,34 @@ from .serializers import (
 )
 
 
-class LoginThrottle(AnonRateThrottle):
-    scope = "login"
-
-
-class SensitiveThrottle(AnonRateThrottle):
-    scope = "sensitive"
+# Anonymous endpoints never authenticate: a Bearer token must not change how
+# they behave or how they are rate limited (SEC-02).
+NO_AUTH = ()
 
 
 class RegisterView(APIView):
+    authentication_classes = NO_AUTH
     permission_classes = (AllowAny,)
-    throttle_classes = (SensitiveThrottle,)
+    throttle_classes = (SensitiveThrottle, SensitiveEmailThrottle)
 
     @extend_schema(request=RegisterSerializer, responses={201: RegistrationResponseSerializer, 400: OpenApiResponse(description="Validation failure")})
     def post(self, request):
         serializer = RegisterSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        user = services.register_user(
-            email=serializer.validated_data["email"],
-            password=serializer.validated_data["password"],
-        )
+        email = serializer.validated_data["email"]
+        services.register_user(email=email, password=serializer.validated_data["password"])
+        # Identical for new and already-registered addresses (SEC-05); the
+        # numeric user id is not exposed either.
         return Response(
-            {"message": "Registration received. Check your email to verify your account.", "user": {"id": user.id, "email": user.email}},
+            {"message": "Registration received. Check your email to verify your account.", "user": {"email": email}},
             status=status.HTTP_201_CREATED,
         )
 
 
 class VerifyEmailView(APIView):
+    authentication_classes = NO_AUTH
     permission_classes = (AllowAny,)
-    throttle_classes = (SensitiveThrottle,)
+    throttle_classes = (SensitiveThrottle, SensitiveEmailThrottle)
 
     @extend_schema(request=EmailTokenSerializer, responses={200: MessageSerializer, 400: OpenApiResponse(description="Invalid, expired, or used token")})
     def post(self, request):
@@ -62,8 +68,9 @@ class VerifyEmailView(APIView):
 
 
 class ResendVerificationView(APIView):
+    authentication_classes = NO_AUTH
     permission_classes = (AllowAny,)
-    throttle_classes = (SensitiveThrottle,)
+    throttle_classes = (SensitiveThrottle, SensitiveEmailThrottle)
 
     @extend_schema(request=EmailSerializer, responses={200: MessageSerializer})
     def post(self, request):
@@ -74,8 +81,9 @@ class ResendVerificationView(APIView):
 
 
 class LoginView(APIView):
+    authentication_classes = NO_AUTH
     permission_classes = (AllowAny,)
-    throttle_classes = (LoginThrottle,)
+    throttle_classes = (LoginThrottle, LoginEmailThrottle)
 
     @extend_schema(request=LoginSerializer, responses={200: TokenPairSerializer, 400: OpenApiResponse(description="Invalid credentials or unverified account")})
     def post(self, request):
@@ -112,6 +120,7 @@ class LogoutView(APIView):
 
 class ChangePasswordView(APIView):
     permission_classes = (IsAuthenticated,)
+    throttle_classes = (PasswordChangeThrottle,)
 
     @extend_schema(request=ChangePasswordSerializer, responses={200: MessageSerializer, 400: OpenApiResponse(description="Invalid password")})
     def post(self, request):
@@ -123,8 +132,9 @@ class ChangePasswordView(APIView):
 
 
 class PasswordResetRequestView(APIView):
+    authentication_classes = NO_AUTH
     permission_classes = (AllowAny,)
-    throttle_classes = (SensitiveThrottle,)
+    throttle_classes = (SensitiveThrottle, SensitiveEmailThrottle)
 
     @extend_schema(request=EmailSerializer, responses={200: MessageSerializer})
     def post(self, request):
@@ -135,8 +145,9 @@ class PasswordResetRequestView(APIView):
 
 
 class PasswordResetConfirmView(APIView):
+    authentication_classes = NO_AUTH
     permission_classes = (AllowAny,)
-    throttle_classes = (SensitiveThrottle,)
+    throttle_classes = (SensitiveThrottle, SensitiveEmailThrottle)
 
     @extend_schema(request=PasswordResetConfirmSerializer, responses={200: MessageSerializer, 400: OpenApiResponse(description="Invalid, expired, or used token")})
     def post(self, request):
@@ -150,4 +161,6 @@ class PasswordResetConfirmView(APIView):
 
 
 class AccountTokenRefreshView(TokenRefreshView):
+    authentication_classes = NO_AUTH
     permission_classes = (AllowAny,)
+    throttle_classes = (TokenRefreshThrottle,)

@@ -1,11 +1,11 @@
 from django.db import IntegrityError, transaction
 from django.db.models.deletion import ProtectedError
-from django.db.models import Q
 from django.utils.text import slugify
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 
 from apps.workspaces.models import Permission, Role
 from apps.workspaces.models.role import PERMISSION_CATALOG
+from apps.workspaces.selectors import role_selectors
 
 from .common import Conflict, require_membership, write_audit
 
@@ -124,10 +124,11 @@ def assign_permissions(*, workspace, actor, role_id, codenames):
 
 
 def get_role_permissions(*, workspace, actor, role_id):
+    """Authorize ``role.read``, then return the permissions of a built-in role or
+    of a custom role owned by ``workspace``. A custom role of another workspace
+    resolves to 404, exactly like an unknown role ID."""
     require_membership(workspace=workspace, actor=actor, permission="role.read")
-    role = Role.objects.filter(
-        Q(workspace__isnull=True) | Q(workspace=workspace), pk=role_id
-    ).first()
+    role = role_selectors.get_role_by_id(workspace=workspace, role_id=role_id)
     if role is None:
         raise NotFound("Role not found.")
-    return role.permissions.all().order_by("codename")
+    return role_selectors.get_role_permissions(role=role)

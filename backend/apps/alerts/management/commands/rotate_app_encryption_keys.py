@@ -13,6 +13,7 @@ class Command(BaseCommand):
         changed = 0
         for model, field in (
             (NotificationChannel, "webhook_url_encrypted"),
+            (NotificationChannel, "webhook_secret_encrypted"),
             (AccountToken, "delivery_token_encrypted"),
             (Invitation, "delivery_token_encrypted"),
         ):
