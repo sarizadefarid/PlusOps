@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Archive, ArchiveRestore, Plus, Trash2 } from "lucide-react";
@@ -39,7 +39,8 @@ function ProjectsPage() {
   const page = Math.max(1, Number(params.get("page")) || 1);
   const requestedShow = params.get("show");
   const query = params.get("q") ?? "";
-  const [creating, setCreating] = useState(false);
+  // ?new=1 (e.g. from the dashboard getting-started card) opens the form.
+  const [creating, setCreating] = useState(() => params.get("new") === "1");
   const [created, setCreated] = useState<ProjectCreated | null>(null);
   const [pending, setPending] = useState<PendingAction | null>(null);
   const [now] = useState(() => Date.now());
@@ -53,6 +54,12 @@ function ProjectsPage() {
   };
 
   const canCreate = can("project.create");
+  useEffect(() => {
+    if (!params.has("new")) return;
+    const next = new URLSearchParams(params);
+    next.delete("new");
+    setParams(next, { replace: true });
+  }, [params, setParams]);
   const canManage = can("workspace.update");
   // Deleted projects are listed only for workspace.update (the backend rule).
   const show: Show =
@@ -183,7 +190,7 @@ function ProjectsPage() {
                   <th>Error rate</th>
                   <th>Environments</th>
                   <th>{show === "deleted" ? "Deleted" : "Created"}</th>
-                  <th></th>
+                  <th><span className="sr-only">Actions</span></th>
                 </tr>
               </thead>
               <tbody>

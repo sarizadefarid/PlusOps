@@ -356,3 +356,36 @@ class PurgeExpiredAuthTokensTests(APITestCase):
         self.assertEqual(list(OutstandingToken.objects.values_list("jti", flat=True)), ["live"])
         self.assertFalse(BlacklistedToken.objects.exists())
         self.assertEqual(AccountToken.objects.count(), 1)
+
+
+@override_settings(
+    EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
+    FRONTEND_URL="https://app.example.test/",
+)
+class AccountEmailContentTests(SimpleTestCase):
+    """Verification and reset emails carry a working SPA link and an HTML part."""
+
+    def send(self, purpose, email="Jane+ops@example.com"):
+        from .emails import send_account_token_email
+
+        mail.outbox.clear()
+        user = User(email=email)
+        send_account_token_email(user=user, raw_token="tok-123_abc", purpose=purpose)
+        return mail.outbox[0]
+
+    def test_verification_email_links_to_spa_with_encoded_email(self):
+        message = self.send(AccountToken.Purpose.VERIFY_EMAIL)
+        link = "https://app.example.test/verify-email?email=Jane%2Bops%40example.com&token=tok-123_abc"
+        self.assertIn(link, message.body)
+        self.assertIn("token in the PlusOps API: tok-123_abc", message.body)
+        html, mimetype = message.alternatives[0]
+        self.assertEqual(mimetype, "text/html")
+        self.assertIn(link.replace("&", "&amp;"), html)
+
+    def test_reset_email_links_to_reset_page(self):
+        message = self.send(AccountToken.Purpose.RESET_PASSWORD)
+        self.assertIn(
+            "https://app.example.test/reset-password?email=Jane%2Bops%40example.com&token=tok-123_abc",
+            message.body,
+        )
+        self.assertEqual(message.alternatives[0][1], "text/html")

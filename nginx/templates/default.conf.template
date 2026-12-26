@@ -96,8 +96,9 @@ server {
         return 404;
     }
 
-    # API and admin login endpoints: strict per-IP limit.
-    location ~ ^/(api/accounts/(login|token/refresh|register|password-reset)/|.+/login/$) {
+    # Credential endpoints: strict per-IP limit. token/refresh is deliberately
+    # not here: every page load calls it (DRF still limits it to 60/min/IP).
+    location ~ ^/(api/accounts/(login|register|password-reset)/|.+/login/$) {
         limit_req zone=plusops_auth burst=10 nodelay;
         proxy_pass http://plusops_backend;
         proxy_http_version 1.1;

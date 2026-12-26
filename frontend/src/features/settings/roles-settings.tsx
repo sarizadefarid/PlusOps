@@ -70,7 +70,7 @@ function RolesSettings() {
                   <th>Role</th>
                   <th>Type</th>
                   <th>Permissions</th>
-                  <th></th>
+                  <th><span className="sr-only">Actions</span></th>
                 </tr>
               </thead>
               <tbody>

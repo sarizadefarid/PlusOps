@@ -13,13 +13,16 @@ import {
 } from "recharts";
 import { format, parseISO } from "date-fns";
 import {
-  ArrowDownRight,
+  Activity,
   ArrowRight,
+  Bug,
   Clock3,
-  Ellipsis,
+  FolderPlus,
+  LifeBuoy,
+  Percent,
   RefreshCw,
   ShieldAlert,
-  Zap,
+  type LucideIcon,
 } from "lucide-react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
@@ -168,7 +171,7 @@ function DashboardPage() {
             A clear view of application health across your workspace.
           </p>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
           <ProjectPicker
             value={projectId}
             onChange={(id) => setFilters({ project: id, environment: "" })}
@@ -179,7 +182,7 @@ function DashboardPage() {
             onChange={(e) => setFilters({ environment: e.target.value })}
             disabled={!selectedProject}
             title={selectedProject ? undefined : "Select a project to filter by environment"}
-            className="control-select disabled:opacity-50"
+            className="control-select min-w-[150px] flex-1 disabled:opacity-50 sm:flex-none"
           >
             <option value="">All environments</option>
             {(selectedProject?.environments ?? []).map((env) => (
@@ -188,18 +191,29 @@ function DashboardPage() {
               </option>
             ))}
           </select>
-          <select
+          <div
+            role="group"
             aria-label="Time range"
-            value={range}
-            onChange={(e) => setFilters({ range: e.target.value === "24h" ? "" : e.target.value })}
-            className="control-select"
+            className="flex h-[34px] shrink-0 overflow-hidden rounded-md border border-border bg-surface text-xs"
           >
             {rangeOptions.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
+              <button
+                key={option.value}
+                type="button"
+                aria-pressed={range === option.value}
+                aria-label={`Last ${option.label}`}
+                onClick={() => setFilters({ range: option.value === "24h" ? "" : option.value })}
+                className={cn(
+                  "px-3 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                  range === option.value
+                    ? "bg-surface-hover font-medium text-foreground"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {option.value}
+              </button>
             ))}
-          </select>
+          </div>
           <Button
             variant="secondary"
             size="sm"
@@ -210,7 +224,7 @@ function DashboardPage() {
               setNow(Date.now());
               void issueStats.refetch();
             }}
-            aria-label="Refresh"
+            aria-label="Refresh dashboard"
           >
             <RefreshCw size={13} className={refreshing ? "animate-spin" : ""} />
           </Button>
@@ -226,56 +240,63 @@ function DashboardPage() {
         </div>
       ) : (
         <>
-          <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-            {[
-              {
-                label: "Total events",
-                value: formatNumber(overview.data?.events.total),
-                detail: overview.data
+          {overview.data && overview.data.scope.project_count === 0 ? (
+            <GettingStarted />
+          ) : overview.data && overview.data.events.total === 0 && !projectId ? (
+            <FirstEventHint />
+          ) : null}
+          <section aria-label="Key metrics" className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+            <KpiTile
+              label="Total events"
+              icon={Activity}
+              to="/events"
+              loading={overview.isPending}
+              value={formatNumber(overview.data?.events.total)}
+              detail={
+                overview.data
                   ? `${formatNumber(overview.data.events.errors)} errors · ${formatNumber(overview.data.events.warnings)} warnings`
-                  : "",
-                icon: Zap,
-              },
-              {
-                label: "Unresolved issues",
-                value: formatNumber(overview.data?.issues.unresolved),
-                detail: overview.data
-                  ? `${formatNumber(overview.data.issues.total)} new in range`
-                  : "",
-                icon: Ellipsis,
-              },
-              {
-                label: "Error rate",
-                value: overview.data ? `${overview.data.events.error_rate}%` : "—",
-                detail: "Error and fatal events",
-                icon: ArrowDownRight,
-              },
-              {
-                label: "Critical issues",
-                value: formatNumber(overview.data?.issues.critical),
-                detail: overview.data
+                  : `Last ${rangeLabel}`
+              }
+            />
+            <KpiTile
+              label="Unresolved issues"
+              icon={Bug}
+              to="/issues?status=unresolved"
+              loading={overview.isPending}
+              value={formatNumber(overview.data?.issues.unresolved)}
+              tone={overview.data && overview.data.issues.unresolved > 0 ? "warn" : "neutral"}
+              detail={overview.data ? `${formatNumber(overview.data.issues.total)} new in range` : `Last ${rangeLabel}`}
+            />
+            <KpiTile
+              label="Error rate"
+              icon={Percent}
+              to="/events?level=error"
+              loading={overview.isPending}
+              value={overview.data ? `${overview.data.events.error_rate}%` : "—"}
+              tone={
+                !overview.data
+                  ? "neutral"
+                  : overview.data.events.error_rate >= 5
+                    ? "bad"
+                    : overview.data.events.error_rate > 0
+                      ? "warn"
+                      : "good"
+              }
+              detail="Error and fatal events"
+            />
+            <KpiTile
+              label="Critical issues"
+              icon={ShieldAlert}
+              to="/issues?priority=critical"
+              loading={overview.isPending}
+              value={formatNumber(overview.data?.issues.critical)}
+              tone={overview.data && overview.data.issues.critical > 0 ? "bad" : "neutral"}
+              detail={
+                overview.data
                   ? `${overview.data.scope.project_count} projects · ${overview.data.scope.environment_count} environments`
-                  : "",
-                icon: ShieldAlert,
-              },
-            ].map((item) => (
-              <article key={item.label} className="rounded-lg border border-border bg-surface p-4">
-                <div className="flex items-center justify-between text-xs text-muted-foreground">
-                  <span>{item.label}</span>
-                  <item.icon size={15} />
-                </div>
-                <div className="mt-4 flex items-baseline gap-2">
-                  {overview.isPending ? (
-                    <Skeleton className="h-7 w-20" />
-                  ) : (
-                    <strong className="text-[25px] font-semibold tracking-tight">{item.value}</strong>
-                  )}
-                </div>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  {item.detail || `Last ${rangeLabel}`}
-                </p>
-              </article>
-            ))}
+                  : `Last ${rangeLabel}`
+              }
+            />
           </section>
           <p className="mt-2 text-[11px] text-muted-foreground">
             Issue counts use each issue’s first-seen time; unresolved and critical counts are issues first seen in the last {rangeLabel}.
@@ -288,7 +309,7 @@ function DashboardPage() {
                   Events and errors · {selectedProject?.name ?? "All projects"} · last {rangeLabel}
                 </p>
               </div>
-              <div className="mt-5 h-[230px] w-full">
+              <div className="mt-5 h-[190px] w-full sm:h-[230px]">
                 {series.isPending ? (
                   <Skeleton className="h-full w-full" />
                 ) : series.isError ? (
@@ -558,13 +579,119 @@ function DashboardPage() {
           </section>
         </>
       )}
-      <footer className="mt-7 flex items-center justify-between border-t border-border pt-4 text-[11px] text-muted-foreground">
+      <footer className="mt-7 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-4 text-[11px] text-muted-foreground">
         <span className="flex items-center gap-1.5">
           <Clock3 size={12} />
           Times shown in your browser’s time zone · buckets in UTC
         </span>
         <span>Live workspace analytics</span>
       </footer>
+    </div>
+  );
+}
+
+const kpiTone = {
+  good: "text-emerald-300",
+  warn: "text-amber-200",
+  bad: "text-rose-300",
+  neutral: "text-foreground",
+} as const;
+
+function KpiTile({
+  label,
+  value,
+  detail,
+  icon: Icon,
+  to,
+  loading,
+  tone = "neutral",
+}: {
+  label: string;
+  value: string;
+  detail: string;
+  icon: LucideIcon;
+  to: string;
+  loading: boolean;
+  tone?: keyof typeof kpiTone;
+}) {
+  return (
+    <Link
+      to={to}
+      aria-label={`${label}: ${loading ? "loading" : value}`}
+      className="group rounded-lg border border-border bg-surface p-3 transition-colors hover:border-muted-foreground/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:p-4"
+    >
+      <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+        <span className="truncate">{label}</span>
+        <Icon size={15} className="shrink-0" aria-hidden="true" />
+      </div>
+      <div className="mt-3 sm:mt-4">
+        {loading ? (
+          <Skeleton className="h-7 w-20" />
+        ) : (
+          <strong className={cn("text-xl font-semibold tracking-tight sm:text-[25px]", kpiTone[tone])}>
+            {value}
+          </strong>
+        )}
+      </div>
+      <p className="mt-1 truncate text-[11px] text-muted-foreground sm:text-xs">{detail}</p>
+    </Link>
+  );
+}
+
+/** Shown while the workspace has no projects: the three steps to first data. */
+function GettingStarted() {
+  const steps = [
+    { title: "Create a project", text: "Each project gets production, staging and development API keys." },
+    { title: "Copy an API key", text: "Keys are shown once, right after you create or rotate them." },
+    { title: "Send your first event", text: "POST a JSON event with the X-API-Key header." },
+  ];
+  return (
+    <section
+      aria-label="Getting started"
+      className="mb-4 rounded-lg border border-primary/25 bg-primary/[0.04] p-4 sm:p-5"
+    >
+      <h2 className="text-sm font-medium">Get started with PlusOps</h2>
+      <ol className="mt-3 grid gap-3 sm:grid-cols-3">
+        {steps.map((step, index) => (
+          <li key={step.title} className="flex gap-3">
+            <span className="grid size-6 shrink-0 place-items-center rounded-full bg-primary/15 text-[11px] font-semibold text-primary">
+              {index + 1}
+            </span>
+            <span>
+              <span className="block text-xs font-medium">{step.title}</span>
+              <span className="mt-0.5 block text-[11px] text-muted-foreground">{step.text}</span>
+            </span>
+          </li>
+        ))}
+      </ol>
+      <div className="mt-4 flex flex-wrap gap-2">
+        <Link
+          to="/projects?new=1"
+          className="inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground"
+        >
+          <FolderPlus size={13} aria-hidden="true" />
+          Create a project
+        </Link>
+        <Link
+          to="/help#send-first-event"
+          className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border px-3 text-xs text-muted-foreground hover:text-foreground"
+        >
+          <LifeBuoy size={13} aria-hidden="true" />
+          Setup guide
+        </Link>
+      </div>
+    </section>
+  );
+}
+
+/** Projects exist but nothing has arrived in the selected range yet. */
+function FirstEventHint() {
+  return (
+    <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-surface px-4 py-3 text-xs text-muted-foreground">
+      <span>No events in this range yet. Send one with a project API key to see data here.</span>
+      <Link to="/help#send-first-event" className="inline-flex items-center gap-1 text-primary">
+        How to send an event <ArrowRight size={13} aria-hidden="true" />
+      </Link>
     </div>
   );
 }

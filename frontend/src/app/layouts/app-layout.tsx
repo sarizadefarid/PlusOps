@@ -9,6 +9,7 @@ import {
   Command,
   FolderKanban,
   Layers3,
+  LifeBuoy,
   LogOut,
   Menu,
   Plus,
@@ -38,6 +39,7 @@ import { workspacesApi } from "@/services/api/workspaces";
 import { cn, displayName } from "@/lib/utils";
 import { ErrorBoundary } from "@/components/ui/error-boundary";
 import { useDismiss } from "@/hooks/use-dismiss";
+import { useMediaQuery } from "@/hooks/use-media-query";
 
 /** "⌘ K" on Apple platforms, "Ctrl K" elsewhere. */
 const SEARCH_SHORTCUT =
@@ -63,7 +65,7 @@ const nav = [
 ];
 
 // Pages that work without an active workspace (e.g. a new user joining one).
-const WORKSPACE_FREE_PATHS = ["/invitations/accept", "/settings/account"];
+const WORKSPACE_FREE_PATHS = ["/invitations/accept", "/settings/account", "/help"];
 
 function AppLayout() {
   const [collapsed, setCollapsed] = useState(false);
@@ -81,6 +83,12 @@ function AppLayout() {
   // The mobile drawer always shows labels: the collapsed (icons-only) mode is
   // a desktop preference and has no expand button on small screens.
   const narrow = collapsed && !mobileOpen;
+  // Below lg the sidebar is an off-canvas drawer: hidden from keyboard and
+  // screen readers (inert) until opened.
+  const isDesktop = useMediaQuery("(min-width: 1024px)");
+  const drawerHidden = !isDesktop && !mobileOpen;
+  const openNavButton = useRef<HTMLButtonElement>(null);
+  const closeNavButton = useRef<HTMLButtonElement>(null);
   const { user, signOut } = useAuth();
   const {
     workspace,
@@ -107,7 +115,37 @@ function AppLayout() {
             ? "Settings"
             : location.pathname.startsWith("/invitations")
               ? "Invitation"
-              : "Overview";
+              : location.pathname.startsWith("/help")
+                ? "Help & Support"
+                : "Overview";
+
+  // Drawer: close on navigation, Escape and when the viewport grows to
+  // desktop; move focus into it when opened and back to the toggle on close.
+  useEffect(() => setMobileOpen(false), [location.pathname]);
+  useEffect(() => {
+    if (isDesktop) setMobileOpen(false);
+  }, [isDesktop]);
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    if (mobileOpen) {
+      closeNavButton.current?.focus();
+      const previous = document.body.style.overflow;
+      document.body.style.overflow = "hidden";
+      const onKey = (event: KeyboardEvent) => {
+        if (event.key === "Escape") setMobileOpen(false);
+      };
+      window.addEventListener("keydown", onKey);
+      wasOpen.current = true;
+      return () => {
+        document.body.style.overflow = previous;
+        window.removeEventListener("keydown", onKey);
+      };
+    }
+    if (wasOpen.current) {
+      wasOpen.current = false;
+      openNavButton.current?.focus();
+    }
+  }, [mobileOpen]);
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
@@ -187,13 +225,16 @@ function AppLayout() {
   return (
     <div className="min-h-screen bg-background text-foreground">
       {mobileOpen && (
-        <button
-          aria-label="Close navigation"
+        <div
+          aria-hidden="true"
           onClick={() => setMobileOpen(false)}
           className="fixed inset-0 z-30 bg-black/60 lg:hidden"
         />
       )}
       <aside
+        id="app-navigation"
+        aria-label="Sidebar"
+        inert={drawerHidden}
         className={cn(
           "fixed inset-y-0 left-0 z-40 flex flex-col overflow-y-auto border-r border-border bg-sidebar px-3 py-4 transition-[width,transform] duration-200",
           narrow ? "w-[72px]" : "w-[248px]",
@@ -210,9 +251,10 @@ function AppLayout() {
                 PlusOps
               </span>
               <button
+                ref={closeNavButton}
                 onClick={() => setMobileOpen(false)}
-                className="ml-auto lg:hidden"
-                aria-label="Close sidebar"
+                className="ml-auto grid size-8 place-items-center rounded-md text-muted-foreground hover:bg-surface-hover hover:text-foreground lg:hidden"
+                aria-label="Close navigation"
               >
                 <X size={16} />
               </button>
@@ -316,6 +358,7 @@ function AppLayout() {
               to={to}
               onClick={() => setMobileOpen(false)}
               title={narrow ? label : undefined}
+              aria-label={narrow ? label : undefined}
               className={({ isActive }) =>
                 cn(
                   "nav-item flex items-center gap-2.5 rounded-md px-2.5 py-2 text-[13px] transition-[background-color,color,transform] duration-300 ease-out",
@@ -347,9 +390,26 @@ function AppLayout() {
         )}
         <div className="mt-auto space-y-1 border-t border-border pt-3">
           <NavLink
+            to="/help"
+            onClick={() => setMobileOpen(false)}
+            title={narrow ? "Help & Support" : undefined}
+            aria-label={narrow ? "Help & Support" : undefined}
+            className={({ isActive }) =>
+              cn(
+                "nav-item flex items-center gap-2.5 rounded-md px-2.5 py-2 text-[13px] text-muted-foreground hover:bg-surface-hover",
+                isActive && "nav-link-active text-foreground",
+                narrow && "justify-center",
+              )
+            }
+          >
+            <LifeBuoy size={16} />
+            {!narrow && "Help & Support"}
+          </NavLink>
+          <NavLink
             to="/settings"
             onClick={() => setMobileOpen(false)}
             title={narrow ? "Settings" : undefined}
+            aria-label={narrow ? "Settings" : undefined}
             className={({ isActive }) =>
               cn(
                 "nav-item flex items-center gap-2.5 rounded-md px-2.5 py-2 text-[13px] text-muted-foreground hover:bg-surface-hover",
@@ -411,9 +471,12 @@ function AppLayout() {
         <header className="sticky top-0 z-20 flex h-14 items-center justify-between border-b border-border bg-background/90 px-4 backdrop-blur-md md:px-8">
           <div className="flex items-center gap-2">
             <button
+              ref={openNavButton}
               onClick={() => setMobileOpen(true)}
-              className="mr-1 text-muted-foreground lg:hidden"
+              className="mr-1 grid size-8 place-items-center rounded-md text-muted-foreground hover:bg-surface-hover lg:hidden"
               aria-label="Open navigation"
+              aria-controls="app-navigation"
+              aria-expanded={mobileOpen}
             >
               <Menu size={18} />
             </button>
@@ -424,7 +487,7 @@ function AppLayout() {
                   <span className="hidden text-border sm:inline">/</span>
                 </>
               )}
-              <span className="text-foreground">{title}</span>
+              <span className="truncate text-foreground">{title}</span>
             </div>
           </div>
           <div className="flex items-center gap-2">

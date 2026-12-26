@@ -5,6 +5,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from django.core.cache import cache
+from django.test import SimpleTestCase
 from django.urls import reverse
 from rest_framework import status
 from rest_framework.test import APITestCase
@@ -130,6 +131,10 @@ class ProductionEntryPointTests(APITestCase):
                         "DB_USER": "plusops_test",
                         "DB_PASSWORD": "plusops_test",
                         "EMAIL_BACKEND": "django.core.mail.backends.smtp.EmailBackend",
+                        "EMAIL_HOST": "mail.smtp2go.com",
+                        "EMAIL_USE_TLS": "True",
+                        "EMAIL_USE_SSL": "False",
+                        "FRONTEND_URL": "https://app.example.test",
                         "APP_ENCRYPTION_KEYS": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
                         "CELERY_BROKER_URL": "redis://localhost:6379/0",
                         "CELERY_RESULT_BACKEND": "redis://localhost:6379/1",
@@ -158,3 +163,57 @@ class ProductionEntryPointTests(APITestCase):
                     check=False,
                 )
                 self.assertEqual(result.returncode, 0, result.stderr)
+
+
+class ProductionEmailSettingsTests(SimpleTestCase):
+    """Production must refuse email settings that produce broken or unsafe mail."""
+
+    def run_production(self, **overrides):
+        backend_dir = Path(__file__).resolve().parents[3]
+        child_env = os.environ.copy()
+        for name in ("DJANGO_SETTINGS_MODULE", "CACHE_URL", "SENTRY_DSN"):
+            child_env.pop(name, None)
+        child_env.update(
+            {
+                "DJANGO_SETTINGS_MODULE": "config.settings.production",
+                "SECRET_KEY": PRODUCTION_TEST_SECRET_KEY,
+                "ALLOWED_HOSTS": "audit.example.test",
+                "DB_NAME": "plusops_test",
+                "DB_USER": "plusops_test",
+                "DB_PASSWORD": "plusops_test",
+                "APP_ENCRYPTION_KEYS": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+                "CELERY_BROKER_URL": "redis://localhost:6379/0",
+                "CELERY_RESULT_BACKEND": "redis://localhost:6379/1",
+                "EMAIL_BACKEND": "django.core.mail.backends.smtp.EmailBackend",
+                "EMAIL_HOST": "mail.smtp2go.com",
+                "EMAIL_USE_TLS": "True",
+                "EMAIL_USE_SSL": "False",
+                "FRONTEND_URL": "https://app.example.test",
+                **overrides,
+            }
+        )
+        return subprocess.run(
+            [sys.executable, "-c", "import django; django.setup()"],
+            cwd=backend_dir,
+            env=child_env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    def test_valid_smtp2go_configuration_starts(self):
+        result = self.run_production()
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_rejects_non_https_frontend_url(self):
+        for url in ("http://app.example.test", "localhost:5173"):
+            with self.subTest(url=url):
+                result = self.run_production(FRONTEND_URL=url)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("FRONTEND_URL must be the public https://", result.stderr)
+
+    def test_rejects_smtp_without_host_and_tls_with_ssl(self):
+        result = self.run_production(EMAIL_HOST="")
+        self.assertIn("EMAIL_HOST must be set", result.stderr)
+        result = self.run_production(EMAIL_USE_SSL="True")
+        self.assertIn("mutually exclusive", result.stderr)

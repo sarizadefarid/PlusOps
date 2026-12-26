@@ -1,4 +1,4 @@
-import { cloneElement, isValidElement, useId, useState } from "react";
+import { cloneElement, isValidElement, useEffect, useId, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
@@ -88,6 +88,26 @@ function schemaFor(mode: Mode) {
     });
 }
 
+/**
+ * Email links open /verify-email or /reset-password with ?email=…&token=….
+ * Read them once, then drop them from the address bar (and so from history)
+ * without a router navigation, which would remount the form.
+ */
+function useEmailLinkParams(mode: Mode) {
+  const location = useLocation();
+  const [params] = useState(() => {
+    if (mode !== "verify" && mode !== "reset") return { email: "", token: "" };
+    const search = new URLSearchParams(location.search);
+    return { email: search.get("email")?.trim() ?? "", token: search.get("token")?.trim() ?? "" };
+  });
+  useEffect(() => {
+    if (params.email || params.token) {
+      window.history.replaceState(window.history.state, "", location.pathname);
+    }
+  }, [params, location.pathname]);
+  return params;
+}
+
 function AuthPage({ mode }: { mode: Mode }) {
   // Remount on every navigation so form state and notices never leak between auth pages.
   const location = useLocation();
@@ -107,6 +127,9 @@ function AuthForm({ mode }: { mode: Mode }) {
   const [loginRejected, setLoginRejected] = useState(false);
   const [resending, setResending] = useState(false);
   const fields = fieldsByMode[mode];
+  const link = useEmailLinkParams(mode);
+  const autoVerify = mode === "verify" && Boolean(link.email && link.token);
+  const autoVerified = useRef(false);
   const {
     register: field,
     handleSubmit,
@@ -116,7 +139,12 @@ function AuthForm({ mode }: { mode: Mode }) {
     formState: { errors, isSubmitting },
   } = useForm<FormValues>({
     resolver: zodResolver(schemaFor(mode)),
-    defaultValues: { email: state?.email ?? "", password: "", passwordConfirm: "", token: "" },
+    defaultValues: {
+      email: link.email || state?.email || "",
+      password: "",
+      passwordConfirm: "",
+      token: link.token,
+    },
   });
 
   /** Shows backend errors next to their fields; anything else goes in the form banner. */
@@ -161,6 +189,13 @@ function AuthForm({ mode }: { mode: Mode }) {
     }
   });
 
+  // A verification link carries everything needed: submit it once on arrival.
+  useEffect(() => {
+    if (!autoVerify || autoVerified.current) return;
+    autoVerified.current = true;
+    void onSubmit();
+  }, [autoVerify, onSubmit]);
+
   async function resendVerification() {
     if (!(await trigger("email"))) return;
     setFormError(null);
@@ -176,7 +211,10 @@ function AuthForm({ mode }: { mode: Mode }) {
     }
   }
 
-  const { heading, subtitle, submit } = copy[mode];
+  const { heading, submit } = copy[mode];
+  let { subtitle } = copy[mode];
+  if (autoVerify) subtitle = "Confirming the address from your email link…";
+  else if (mode === "reset" && link.token) subtitle = "Your reset link is filled in. Choose a new password.";
   const showBack = mode === "forgot" || mode === "reset" || mode === "verify";
   return (
     <div className="grid min-h-screen lg:grid-cols-[1fr_1fr]">

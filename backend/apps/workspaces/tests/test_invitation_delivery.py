@@ -13,6 +13,7 @@ from apps.workspaces.tasks import send_invitation_email_task
 @override_settings(
     APP_ENCRYPTION_KEYS=["AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="],
     EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
+    FRONTEND_URL="https://app.example.test",
 )
 class InvitationDeliveryTests(TestCase):
     def test_email_contains_delivery_token_and_database_ciphertext_is_erased(self):
@@ -37,3 +38,8 @@ class InvitationDeliveryTests(TestCase):
         self.assertEqual(len(mail.outbox), 1)
         self.assertIn(raw_token, mail.outbox[0].body)
         self.assertIn("POST /api/v1/workspaces/invitations/accept/", mail.outbox[0].body)
+        link = f"https://app.example.test/invitations/accept?token={raw_token}"
+        self.assertIn(link, mail.outbox[0].body)
+        html, mimetype = mail.outbox[0].alternatives[0]
+        self.assertEqual(mimetype, "text/html")
+        self.assertIn(link, html.replace("&amp;", "&"))

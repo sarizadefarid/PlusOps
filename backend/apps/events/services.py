@@ -10,8 +10,8 @@ from apps.common.signals import event_ingested
 from apps.projects.models import APIKey, Project
 from apps.workspaces.models import Workspace
 
-from .redaction import redact_json
 from .models import Event
+from .redaction import redact_json
 
 MAX_BATCH_SIZE = 100
 MAX_BODY_BYTES = 1024 * 1024

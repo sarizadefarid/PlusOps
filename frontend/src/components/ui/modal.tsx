@@ -93,7 +93,7 @@ function Modal({
 
   return (
     <div
-      className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-black/65 p-4"
+      className="fixed inset-0 z-50 grid place-items-center overflow-y-auto overscroll-contain bg-black/65 p-3 sm:p-4"
       onMouseDown={(e) => {
         if (dismissible && e.target === e.currentTarget) onClose();
       }}
@@ -106,12 +106,12 @@ function Modal({
         aria-describedby={description ? descriptionId : undefined}
         tabIndex={-1}
         className={cn(
-          "w-full rounded-lg border border-border bg-surface p-5 shadow-2xl outline-none",
+          "w-full min-w-0 rounded-lg border border-border bg-surface p-4 shadow-2xl outline-none sm:p-5",
           wide ? "max-w-2xl" : "max-w-md",
         )}
       >
         <div className="flex items-start justify-between gap-4">
-          <div>
+          <div className="min-w-0">
             <h2 id={titleId} className="text-base font-semibold">
               {title}
             </h2>

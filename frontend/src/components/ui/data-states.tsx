@@ -18,8 +18,8 @@ function PageHeader({
 }) {
   return (
     <div className="flex flex-wrap items-end justify-between gap-4">
-      <div>
-        <h1 className="text-[25px] font-semibold tracking-tight">{title}</h1>
+      <div className="min-w-0">
+        <h1 className="text-[22px] font-semibold tracking-tight sm:text-[25px]">{title}</h1>
         <p className="mt-1 text-[13px] text-muted-foreground">{description}</p>
       </div>
       {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
@@ -55,7 +55,7 @@ function EmptyState({
   action?: ReactNode;
 }) {
   return (
-    <div className="p-12 text-center">
+    <div className="px-6 py-10 text-center sm:p-12">
       <div className="mx-auto grid size-10 place-items-center rounded-lg bg-surface-hover">
         <Search size={17} className="text-muted-foreground" />
       </div>
@@ -79,7 +79,7 @@ function ErrorState({
   const apiError = normalizeApiError(error);
   const forbidden = apiError.status === 403;
   return (
-    <div className={cn("text-center", compact ? "p-6" : "p-12")} role="alert">
+    <div className={cn("text-center", compact ? "p-6" : "px-6 py-10 sm:p-12")} role="alert">
       <div className="mx-auto grid size-10 place-items-center rounded-lg bg-surface-hover">
         {forbidden ? (
           <Lock size={17} className="text-muted-foreground" />
@@ -120,7 +120,10 @@ function Pagination({
 }) {
   const pages = Math.max(1, Math.ceil(count / pageSize));
   return (
-    <div className="flex items-center justify-between border-t border-border px-4 py-3 text-xs text-muted-foreground">
+    <nav
+      aria-label="Pagination"
+      className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-4 py-3 text-xs text-muted-foreground"
+    >
       <span>
         Page {Math.min(page, pages)} of {pages}
         {busy && <span className="ml-2">· Updating…</span>}
@@ -143,7 +146,7 @@ function Pagination({
           Next
         </Button>
       </div>
-    </div>
+    </nav>
   );
 }
 
@@ -171,7 +174,7 @@ function Filter({
         disabled={disabled}
         onChange={(e) => onChange(e.target.value)}
         // The native arrow is hidden: the chevron icon below is the only indicator.
-        className="max-w-[180px] cursor-pointer appearance-none bg-transparent pr-0.5 text-foreground outline-none disabled:cursor-not-allowed"
+        className="min-w-0 max-w-[180px] cursor-pointer appearance-none bg-transparent pr-0.5 text-foreground outline-none disabled:cursor-not-allowed"
       >
         {options.map((option) => (
           <option key={option.value} value={option.value}>
@@ -213,10 +216,13 @@ function SearchInput({
   value,
   onChange,
   placeholder,
+  label,
 }: {
   value: string;
   onChange: (value: string) => void;
   placeholder: string;
+  /** Accessible name; defaults to the placeholder without its ellipsis. */
+  label?: string;
 }) {
   const [text, setText] = useState(value);
   const debounced = useDebouncedValue(text);
@@ -225,9 +231,11 @@ function SearchInput({
     if (debounced !== value) onChange(debounced);
   }, [debounced]);
   return (
-    <label className="flex h-9 min-w-[220px] flex-1 items-center gap-2 rounded-md border border-border bg-surface px-3 md:max-w-sm">
-      <Search size={14} className="text-muted-foreground" />
+    <label className="flex h-9 w-full min-w-0 items-center gap-2 rounded-md border border-border bg-surface px-3 sm:w-auto sm:min-w-[220px] sm:flex-1 md:max-w-sm">
+      <Search size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
       <input
+        type="search"
+        aria-label={label ?? placeholder.replace(/…$/, "")}
         value={text}
         maxLength={200}
         onChange={(e) => setText(e.target.value)}

@@ -174,7 +174,7 @@ function ProjectDetailPage() {
           </div>
           {overview.isError && (
             <div className="mt-3 rounded-lg border border-border bg-surface">
-              <ErrorState error={overview.error} compact />
+              <ErrorState error={overview.error} onRetry={() => void overview.refetch()} compact />
             </div>
           )}
           <div className="mt-4 flex flex-wrap gap-2">
@@ -188,7 +188,7 @@ function ProjectDetailPage() {
         </>
       )}
 
-      <section className="mt-4 rounded-lg border border-border bg-surface p-5">
+      <section className="mt-4 rounded-lg border border-border bg-surface p-4 sm:p-5">
         <h2 className="text-sm font-medium">Environments & ingestion keys</h2>
         <p className="mt-1 text-xs text-muted-foreground">
           Each environment has its own key. Keys are shown once when created or rotated; only a hash is stored.

@@ -98,7 +98,7 @@ function MembersTable() {
                   <th>Member</th>
                   <th>Role</th>
                   <th>Joined</th>
-                  <th></th>
+                  <th><span className="sr-only">Actions</span></th>
                 </tr>
               </thead>
               <tbody>
@@ -268,7 +268,7 @@ function InvitationsPanel() {
                   <th>Status</th>
                   <th>Email delivery</th>
                   <th>Expires</th>
-                  <th></th>
+                  <th><span className="sr-only">Actions</span></th>
                 </tr>
               </thead>
               <tbody>

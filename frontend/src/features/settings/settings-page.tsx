@@ -424,7 +424,11 @@ const passwordSchema = z
     next: z.string().min(8, "Use at least 8 characters."),
     confirm: z.string(),
   })
-  .refine((v) => v.next === v.confirm, { path: ["confirm"], message: "The passwords don’t match." });
+  .refine((v) => v.next === v.confirm, { path: ["confirm"], message: "The passwords don’t match." })
+  .refine((v) => !v.current || v.next !== v.current, {
+    path: ["next"],
+    message: "Choose a password different from the current one.",
+  });
 type PasswordForm = z.infer<typeof passwordSchema>;
 
 /**
@@ -461,39 +465,45 @@ function ChangePasswordForm() {
           You’ll be signed out on every device and sign in again with the new password.
         </p>
       </div>
-      <label className="block text-xs font-medium">
-        Current password
-        <input
-          type="password"
-          autoComplete="current-password"
-          aria-invalid={errors.current ? true : undefined}
-          {...register("current")}
-          className="form-input mt-1.5"
-        />
+      <div>
+        <label className="block text-xs font-medium">
+          Current password
+          <input
+            type="password"
+            autoComplete="current-password"
+            aria-invalid={errors.current ? true : undefined}
+            {...register("current")}
+            className="form-input mt-1.5"
+          />
+        </label>
         <FieldError messages={errors.current?.message ? [errors.current.message] : undefined} />
-      </label>
-      <label className="block text-xs font-medium">
-        New password
-        <input
-          type="password"
-          autoComplete="new-password"
-          aria-invalid={errors.next ? true : undefined}
-          {...register("next")}
-          className="form-input mt-1.5"
-        />
+      </div>
+      <div>
+        <label className="block text-xs font-medium">
+          New password
+          <input
+            type="password"
+            autoComplete="new-password"
+            aria-invalid={errors.next ? true : undefined}
+            {...register("next")}
+            className="form-input mt-1.5"
+          />
+        </label>
         <FieldError messages={errors.next?.message ? [errors.next.message] : undefined} />
-      </label>
-      <label className="block text-xs font-medium">
-        Confirm new password
-        <input
-          type="password"
-          autoComplete="new-password"
-          aria-invalid={errors.confirm ? true : undefined}
-          {...register("confirm")}
-          className="form-input mt-1.5"
-        />
+      </div>
+      <div>
+        <label className="block text-xs font-medium">
+          Confirm new password
+          <input
+            type="password"
+            autoComplete="new-password"
+            aria-invalid={errors.confirm ? true : undefined}
+            {...register("confirm")}
+            className="form-input mt-1.5"
+          />
+        </label>
         <FieldError messages={errors.confirm?.message ? [errors.confirm.message] : undefined} />
-      </label>
+      </div>
       {serverError && (
         <p role="alert" className="text-xs text-red-300">
           {serverError}

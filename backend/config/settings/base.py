@@ -142,6 +142,11 @@ EMAIL_HOST_USER = env("EMAIL_HOST_USER", default="")
 EMAIL_HOST_PASSWORD = env("EMAIL_HOST_PASSWORD", default="")
 EMAIL_USE_TLS = env.bool("EMAIL_USE_TLS", default=False)
 EMAIL_USE_SSL = env.bool("EMAIL_USE_SSL", default=False)
+# A hung SMTP server must not block a Celery worker indefinitely (INF-18).
+EMAIL_TIMEOUT = env.int("EMAIL_TIMEOUT", default=30)
+# Public URL of the frontend SPA; links in emails (verify, reset, invitation)
+# point here, e.g. https://app.plusops.com.
+FRONTEND_URL = env("FRONTEND_URL", default="http://localhost:5173").rstrip("/")
 
 ACCOUNT_VERIFY_TOKEN_TTL = env.int("ACCOUNT_VERIFY_TOKEN_TTL", default=60 * 60 * 24)
 ACCOUNT_PASSWORD_RESET_TOKEN_TTL = env.int("ACCOUNT_PASSWORD_RESET_TOKEN_TTL", default=60 * 30)
@@ -161,6 +166,10 @@ CELERY_TASK_ACKS_LATE = True
 CELERY_TASK_REJECT_ON_WORKER_LOST = True
 CELERY_BROKER_TRANSPORT_OPTIONS = {"visibility_timeout": 3600}
 CELERY_RESULT_EXPIRES = 3600
+# Hard/soft limits stay well below the broker visibility timeout, so a stuck
+# task is killed before Redis redelivers it and the same email goes out twice.
+CELERY_TASK_SOFT_TIME_LIMIT = env.int("CELERY_TASK_SOFT_TIME_LIMIT", default=120)
+CELERY_TASK_TIME_LIMIT = env.int("CELERY_TASK_TIME_LIMIT", default=180)
 CELERY_BEAT_SCHEDULE = {
     "evaluate-active-alert-rules": {
         "task": "apps.alerts.tasks.evaluate_active_alert_rules",
@@ -178,6 +187,12 @@ CELERY_BEAT_SCHEDULE = {
         "task": "apps.workspaces.tasks.dispatch_pending_invitations",
         "schedule": 60.0,
     },
+    # Keeps the JWT outstanding/blacklist tables and spent account tokens
+    # from growing forever (BUG-10).
+    "purge-expired-auth-tokens": {
+        "task": "apps.accounts.tasks.purge_expired_auth_tokens",
+        "schedule": 6 * 60 * 60.0,
+    },
 }
 
 REST_FRAMEWORK = {
@@ -188,9 +203,23 @@ REST_FRAMEWORK = {
         "rest_framework.permissions.IsAuthenticated",
     ],
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
+    # Every authenticated API call is counted per user; anonymous account
+    # endpoints and ingestion use their own throttles instead.
+    "DEFAULT_THROTTLE_CLASSES": [
+        "rest_framework.throttling.UserRateThrottle",
+    ],
     "DEFAULT_THROTTLE_RATES": {
+        "user": env("USER_THROTTLE_RATE", default="3000/hour"),
+        # Per client IP (authenticated or not) and per target email address.
         "login": "5/minute",
+        "login_email": "20/hour",
         "sensitive": "5/hour",
+        "sensitive_email": "5/hour",
+        "token_refresh": "60/minute",
+        "password_change": "10/hour",
+        # Endpoints that send email to arbitrary addresses (SEC-08).
+        "invitation": "20/hour",
+        "alert_channel": "30/hour",
         # Applied per environment/API key on both single and batch ingestion.
         "ingestion": env("INGESTION_THROTTLE_RATE", default="600/minute"),
     },

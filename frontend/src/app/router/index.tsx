@@ -35,6 +35,7 @@ const IssueDetailPage = page(() => import("@/features/issues/issue-detail-page")
 const EventsPage = page(() => import("@/features/events/events-page"), "EventsPage");
 const AlertsPage = page(() => import("@/features/alerts/alerts-page"), "AlertsPage");
 const SettingsPage = page(() => import("@/features/settings/settings-page"), "SettingsPage");
+const HelpPage = page(() => import("@/features/help/help-page"), "HelpPage");
 const AcceptInvitationPage = page(() => import("@/features/workspace/workspace-pages"), "AcceptInvitationPage");
 
 const sessionLoader = (
@@ -143,6 +144,7 @@ function AppRouter() {
             <Route path="/alerts" element={<AlertsPage />} />
             <Route path="/settings" element={<SettingsPage />} />
             <Route path="/settings/:section" element={<SettingsPage />} />
+            <Route path="/help" element={<HelpPage />} />
             <Route path="/invitations/accept" element={<AcceptInvitationPage />} />
           </Route>
           <Route

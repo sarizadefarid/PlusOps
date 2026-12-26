@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { useEffect, useRef, useState } from "react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -109,54 +109,76 @@ function CreateWorkspaceForm({ onCreated }: { onCreated: (workspace: Workspace) 
 }
 
 /**
- * POST /v1/workspaces/invitations/accept/. The invitation email contains a
- * token; the signed-in account's email must match the invited address.
+ * POST /v1/workspaces/invitations/accept/. The invitation email links to
+ * /invitations/accept?token=…; the signed-in account's email must match the
+ * invited address. Signed-out visitors are sent to sign in by the route guard,
+ * which brings them back here (token included) afterwards.
  */
 function AcceptInvitationPage() {
   const navigate = useNavigate();
+  const location = useLocation();
   const queryClient = useQueryClient();
   const { select } = useWorkspaces();
   const toast = useToast();
-  const [token, setToken] = useState("");
+  // Token from the email link, read once and then removed from the address bar.
+  const [linkToken] = useState(
+    () => new URLSearchParams(location.search).get("token")?.trim() ?? "",
+  );
+  const [token, setToken] = useState(linkToken);
   const [error, setError] = useState("");
+  const autoAccepted = useRef(false);
   const accept = useMutation({ mutationFn: (value: string) => workspacesApi.acceptInvitation(value) });
+
+  async function acceptToken(value: string) {
+    setError("");
+    if (!value) {
+      setError("Enter the invitation token.");
+      return;
+    }
+    try {
+      const membership = await accept.mutateAsync(value);
+      setToken("");
+      // The membership names the joined workspace: select it, refresh the
+      // workspace lists, and greet the user by the workspace's name.
+      const joined = await queryClient
+        .fetchQuery({
+          queryKey: [...qk.workspaces(), "selected", membership.workspace_id],
+          queryFn: () => workspacesApi.get(membership.workspace_id),
+        })
+        .catch(() => null);
+      select(membership.workspace_id);
+      void queryClient.invalidateQueries({ queryKey: qk.workspaces() });
+      toast.success(joined ? `You joined ${joined.name}.` : "Invitation accepted.");
+      navigate("/dashboard");
+    } catch (err) {
+      const apiError = normalizeApiError(err);
+      setError(Object.values(apiError.fieldErrors).flat().join(" ") || apiError.message);
+    }
+  }
+
+  // Opened from the email link: accept once, right away.
+  useEffect(() => {
+    if (!linkToken || autoAccepted.current) return;
+    autoAccepted.current = true;
+    window.history.replaceState(window.history.state, "", location.pathname);
+    void acceptToken(linkToken);
+  }, [linkToken]); // eslint-disable-line react-hooks/exhaustive-deps
+
   return (
     <div className="mx-auto max-w-lg">
       <PageHeader
         title="Accept an invitation"
-        description="Paste the token from your invitation email to join the workspace."
+        description={
+          linkToken
+            ? "Joining the workspace from your invitation link…"
+            : "Paste the token from your invitation email to join the workspace."
+        }
       />
       <form
         className="mt-6 space-y-4 rounded-lg border border-border bg-surface p-5"
-        onSubmit={async (e) => {
+        onSubmit={(e) => {
           e.preventDefault();
-          setError("");
-          const value = token.trim();
-          if (!value) {
-            setError("Enter the invitation token.");
-            return;
-          }
-          try {
-            const membership = await accept.mutateAsync(value);
-            setToken("");
-            // The membership names the joined workspace: select it, refresh the
-            // workspace lists, and greet the user by the workspace's name.
-            const joined = await queryClient
-              .fetchQuery({
-                queryKey: [...qk.workspaces(), "selected", membership.workspace_id],
-                queryFn: () => workspacesApi.get(membership.workspace_id),
-              })
-              .catch(() => null);
-            select(membership.workspace_id);
-            void queryClient.invalidateQueries({ queryKey: qk.workspaces() });
-            toast.success(joined ? `You joined ${joined.name}.` : "Invitation accepted.");
-            navigate("/dashboard");
-          } catch (err) {
-            const apiError = normalizeApiError(err);
-            setError(
-              Object.values(apiError.fieldErrors).flat().join(" ") || apiError.message,
-            );
-          }
+          void acceptToken(token.trim());
         }}
       >
         <label className="block text-xs font-medium">

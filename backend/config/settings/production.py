@@ -117,6 +117,23 @@ if EMAIL_BACKEND == "django.core.mail.backends.console.EmailBackend":  # noqa: F
         "Configure a production EMAIL_BACKEND; the console backend is development-only."
     )
 
+if EMAIL_BACKEND == "django.core.mail.backends.smtp.EmailBackend" and not EMAIL_HOST:  # noqa: F405
+    raise ImproperlyConfigured(
+        "EMAIL_HOST must be set when the SMTP email backend is used (e.g. mail.smtp2go.com)."
+    )
+
+if EMAIL_USE_TLS and EMAIL_USE_SSL:  # noqa: F405
+    raise ImproperlyConfigured(
+        "EMAIL_USE_TLS and EMAIL_USE_SSL are mutually exclusive: use TLS on port 587/2525 "
+        "or SSL on port 465."
+    )
+
+# Links in emails must not send users to plain-HTTP or development URLs.
+if not FRONTEND_URL.startswith("https://"):  # noqa: F405
+    raise ImproperlyConfigured(
+        "FRONTEND_URL must be the public https:// URL of the frontend in production."
+    )
+
 # Everything goes to stdout/stderr so `docker compose logs` shows it.
 LOG_LEVEL = env("DJANGO_LOG_LEVEL", default="INFO").upper()  # noqa: F405
 LOGGING = {

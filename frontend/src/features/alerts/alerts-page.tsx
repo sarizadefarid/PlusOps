@@ -198,7 +198,7 @@ function RulesTab({ creating, onCloseCreate }: { creating: boolean; onCloseCreat
                   <th>Notifications</th>
                   <th>Status</th>
                   <th>Last evaluated</th>
-                  <th></th>
+                  <th><span className="sr-only">Actions</span></th>
                 </tr>
               </thead>
               <tbody>
