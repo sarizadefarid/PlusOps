@@ -144,6 +144,7 @@ EMAIL_USE_TLS = env.bool("EMAIL_USE_TLS", default=False)
 EMAIL_USE_SSL = env.bool("EMAIL_USE_SSL", default=False)
 # A hung SMTP server must not block a Celery worker indefinitely (INF-18).
 EMAIL_TIMEOUT = env.int("EMAIL_TIMEOUT", default=30)
+ANYMAIL = {"BREVO_API_KEY": env("BREVO_API_KEY", default="")}
 # Public URL of the frontend SPA; links in emails (verify, reset, invitation)
 # point here, e.g. https://app.plusops.com.
 FRONTEND_URL = env("FRONTEND_URL", default="http://localhost:5173").rstrip("/")
